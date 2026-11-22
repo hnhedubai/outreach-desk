@@ -112,6 +112,16 @@ const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',
 const keyAvailable=()=>Boolean(process.env.EXA_API_KEY);
 const scoring=new Set();
 const requestError=(status,message)=>Object.assign(new Error(message),{status});
+// Simple in-memory rate limiter for public tracking endpoints (per token per minute).
+const rateMap=new Map();
+const RATE_LIMIT=30; // max hits per token per minute
+function rateLimited(token){
+  const now=Date.now();
+  const entry=rateMap.get(token);
+  if(!entry||now-entry.start>60_000){rateMap.set(token,{count:1,start:now});return false;}
+  entry.count++;
+  return entry.count>RATE_LIMIT;
+}
 function stateResponse(state,result){
  for(const workspace of state.workspaces)for(const project of workspace.projects)for(const lead of project.leads){
   if(lead.jevFit)lead.jevFit.stale=!currentJevFit(project,lead);
@@ -288,6 +298,7 @@ function exportAudit(ws,project,from,to,format){
     // open counts — treat tracking as directional, not exact.
     if(u.pathname.startsWith('/t/o/')&&req.method==='GET'){
       let token='';try{token=decodeURIComponent(u.pathname.slice(5)).replace(/\.gif$/i,'').slice(0,64);}catch{}
+      if(token&&rateLimited(token)){res.writeHead(429,{'Content-Type':'text/plain','Cache-Control':'no-store'});res.end('Too many requests');return;}
       try{ // tracking must never break the pixel: swallow any DB/geo fault and still serve the gif
         const sendRec=token&&await store.resolveEmailSend(token);
         if(sendRec){const ip=clientIp(req),loc=await lookupLocation(ip);
@@ -299,6 +310,7 @@ function exportAudit(ws,project,from,to,format){
     }
     if(u.pathname.startsWith('/t/c/')&&req.method==='GET'){
       let token='';try{token=decodeURIComponent(u.pathname.slice(5)).slice(0,64);}catch{}
+      if(token&&rateLimited(token)){res.writeHead(429,{'Content-Type':'text/plain','Cache-Control':'no-store'});res.end('Too many requests');return;}
       const target=safeRedirectTarget(u.searchParams.get('u'));
       if(!target){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'});res.end('Not found');return;}
       let sendRec=null;
@@ -392,7 +404,7 @@ function exportAudit(ws,project,from,to,format){
     for(let attempt=0;attempt<4&&!saved;attempt++){
       const state=await read();
       const ws=state.workspaces.find(w=>w.id===payload.workspace);
-      if(!ws)throw requestError(404,'Workspace unavailable.');
+      if(!ws){await store.updateScheduledSend(id,{status:'failed'});throw requestError(410,'Workspace was deleted; cannot send scheduled email.');}
       result=perform(state,'thread-send',{workspace:ws.id,subject:payload.subject||'',to:payload.to||[],cc:payload.cc||[],bodyHtml:payload.html||'',bodyText:payload.text||htmlToText(payload.html||'')});
       message=result.messages?result.messages.at(-1):null;
       status='sent';err='';
@@ -429,6 +441,14 @@ function exportAudit(ws,project,from,to,format){
   if(u.pathname==='/api/mail'&&req.method==='GET'){send(res,200,await mailSettingsPublic(dataDir));return;}
   // Engagement summary for one sent message. Session-gated (below the /api auth gate), so
   // tracking events are never exposed unauthenticated.
+  // Session-gated: list pending scheduled sends for the current workspace.
+  if(u.pathname==='/api/mail/scheduled'&&req.method==='GET'){
+    const state=await read();
+    const ws=state.workspaces.find(w=>w.id===(u.searchParams.get('workspace')||state.active));
+    if(!ws){send(res,404,{error:'Workspace unavailable.'});return;}
+    const items=await store.listScheduledSends(ws.id);
+    send(res,200,{items});return;
+  }
   if(u.pathname==='/api/mail/tracking'&&req.method==='GET'){
     const messageId=String(u.searchParams.get('messageId')||'').slice(0,80);
     if(!messageId){send(res,400,{error:'messageId required.'});return;}
@@ -534,6 +554,10 @@ function exportAudit(ws,project,from,to,format){
     if(Date.parse(sendAt)<Date.now()-60_000)throw requestError(400,'sendAt must be in the future.');
     const draft=input.draft;
     if(!draft||typeof draft!=='object')throw requestError(400,'Missing draft payload.');
+    if(!Array.isArray(draft.to)||!draft.to.length)throw requestError(400,'At least one recipient is required.');
+    if(!Array.isArray(draft.cc))draft.cc=[];
+    if(typeof draft.subject!=='string')draft.subject='';
+    if(typeof draft.bodyHtml!=='string')draft.bodyHtml='';
     const state=await read();
     const ws=state.workspaces.find(w=>w.id===(input.workspace||state.active));
     if(!ws)throw requestError(404,'Workspace unavailable.');
