@@ -382,17 +382,21 @@ function exportAudit(ws,project,from,to,format){
     if(!rec)throw requestError(404,'Scheduled send not found.');
     if(rec.status!=='pending'){send(res,200,{ok:true,alreadySent:rec.status});return;}
     let payload;try{payload=JSON.parse(rec.payload);}catch{await store.updateScheduledSend(id,{status:'failed'});throw requestError(500,'Corrupt payload.');}
+    // Load mailbox credentials from encrypted mail.json (never stored in the payload).
+    const settings=await loadMailSettings(dataDir);
+    if(!settings||!settings.user)throw requestError(400,'Mailbox not configured; cannot send scheduled email.');
     // Record the message in the workspace state (Sent folder), then transmit via relay.
     // CAS retry: reload and re-perform if the revision changed between read and save.
     let saved=false;
+    let status='sent',err='',message=null,result=null;
     for(let attempt=0;attempt<4&&!saved;attempt++){
       const state=await read();
-      const ws=state.workspaces.find(w=>w.id===rec.workspace);
+      const ws=state.workspaces.find(w=>w.id===payload.workspace);
       if(!ws)throw requestError(404,'Workspace unavailable.');
-      const result=perform(state,'thread-send',{workspace:ws.id,subject:payload.subject||'',to:payload.to||[],cc:payload.cc||[],bodyHtml:payload.html||'',bodyText:htmlToText(payload.html||'')});
-      const message=result.messages?result.messages.at(-1):null;
-      let status='sent',err='';
-      try{await sendViaRelay({from:payload.from,to:payload.to||[],cc:payload.cc||[],subject:payload.subject||'',html:payload.html||'',text:htmlToText(payload.html||''),smtpUser:payload.smtpUser||'',smtpPass:payload.smtpPass||''});}
+      result=perform(state,'thread-send',{workspace:ws.id,subject:payload.subject||'',to:payload.to||[],cc:payload.cc||[],bodyHtml:payload.html||'',bodyText:payload.text||htmlToText(payload.html||'')});
+      message=result.messages?result.messages.at(-1):null;
+      status='sent';err='';
+      try{await sendViaRelay({from:settings.user,to:payload.to||[],cc:payload.cc||[],subject:payload.subject||'',html:payload.html||'',text:payload.text||htmlToText(payload.html||''),smtpUser:settings.user,smtpPass:settings.password||''});}
       catch(error){status='failed';err=error.message||String(error);}
       if(message)perform(state,'thread-send-status',{workspace:ws.id,threadId:result.thread,messageId:message.id,status,error:err});
       const previous=state.revision;state.revision++;
@@ -534,10 +538,11 @@ function exportAudit(ws,project,from,to,format){
     const ws=state.workspaces.find(w=>w.id===(input.workspace||state.active));
     if(!ws)throw requestError(404,'Workspace unavailable.');
     const id=newScheduleId();
-    const payload=JSON.stringify({from:ws.members[0]?.email||'',to:draft.to||[],cc:draft.cc||[],subject:draft.subject||'',html:draft.bodyHtml||'',text:draft.bodyText||''});
+    // Do NOT store smtp credentials in the payload — they are loaded from encrypted mail.json at send time.
+    const payload=JSON.stringify({workspace:ws.id,subject:draft.subject||'',to:draft.to||[],cc:draft.cc||[],html:draft.bodyHtml||'',text:draft.bodyText||''});
     await store.recordScheduledSend({id,workspace:ws.id,messageId:null,threadId:null,payload,sendAt:new Date(sendAt).toISOString()});
     let qstashId=null;
-    try{qstashId=await enqueueQStashDelay(id,sendAt,trackingBaseUrl(req));}
+    try{qstashId=await enqueueQStashDelay(id,sendAt,trackingBaseUrl(req).replace(/\/+$/,''));}
     catch(error){await store.updateScheduledSend(id,{status:'failed'});throw requestError(502,'Failed to enqueue scheduled send: '+error.message);}
     if(qstashId)await store.updateScheduledSend(id,{qstashId});
     send(res,200,{ok:true,id});return;
