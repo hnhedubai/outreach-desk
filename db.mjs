@@ -17,8 +17,8 @@ export function enforceTlsVerification(){
  return wasDisabled;
 }
 
-const SQLITE_SCHEMA='PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS workspace_state(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, document TEXT NOT NULL); CREATE TABLE IF NOT EXISTS verification_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT, project TEXT, lead TEXT, contact TEXT, email TEXT, status TEXT, score INTEGER, safe_to_send INTEGER, source TEXT, verified_at TEXT NOT NULL)';
-const PG_SCHEMA='CREATE TABLE IF NOT EXISTS workspace_state(id integer PRIMARY KEY CHECK(id=1), revision integer NOT NULL, document text NOT NULL); CREATE TABLE IF NOT EXISTS verification_audit(id bigserial PRIMARY KEY, workspace text, project text, lead text, contact text, email text, status text, score integer, safe_to_send boolean, source text, verified_at timestamptz NOT NULL DEFAULT now()); CREATE OR REPLACE FUNCTION record_verification(p_workspace text, p_project text, p_lead text, p_contact text, p_email text, p_status text, p_score integer, p_safe boolean, p_source text) RETURNS void AS $$ BEGIN INSERT INTO verification_audit(workspace,project,lead,contact,email,status,score,safe_to_send,source) VALUES (p_workspace,p_project,p_lead,p_contact,p_email,p_status,p_score,p_safe,p_source); END $$ LANGUAGE plpgsql';
+const SQLITE_SCHEMA='PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS workspace_state(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, document TEXT NOT NULL); CREATE TABLE IF NOT EXISTS verification_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT, project TEXT, lead TEXT, contact TEXT, email TEXT, status TEXT, score INTEGER, safe_to_send INTEGER, source TEXT, verified_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS email_sends(token TEXT PRIMARY KEY, workspace TEXT, message_id TEXT, thread_id TEXT, subject TEXT, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS email_events(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT, workspace TEXT, message_id TEXT, type TEXT, url TEXT, ip TEXT, country TEXT, region TEXT, city TEXT, created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS email_events_message_idx ON email_events(message_id); CREATE INDEX IF NOT EXISTS email_events_token_idx ON email_events(token)';
+const PG_SCHEMA='CREATE TABLE IF NOT EXISTS workspace_state(id integer PRIMARY KEY CHECK(id=1), revision integer NOT NULL, document text NOT NULL); CREATE TABLE IF NOT EXISTS verification_audit(id bigserial PRIMARY KEY, workspace text, project text, lead text, contact text, email text, status text, score integer, safe_to_send boolean, source text, verified_at timestamptz NOT NULL DEFAULT now()); CREATE OR REPLACE FUNCTION record_verification(p_workspace text, p_project text, p_lead text, p_contact text, p_email text, p_status text, p_score integer, p_safe boolean, p_source text) RETURNS void AS $$ BEGIN INSERT INTO verification_audit(workspace,project,lead,contact,email,status,score,safe_to_send,source) VALUES (p_workspace,p_project,p_lead,p_contact,p_email,p_status,p_score,p_safe,p_source); END $$ LANGUAGE plpgsql; CREATE TABLE IF NOT EXISTS email_sends(token text PRIMARY KEY, workspace text, message_id text, thread_id text, subject text, created_at timestamptz NOT NULL DEFAULT now()); CREATE TABLE IF NOT EXISTS email_events(id bigserial PRIMARY KEY, token text, workspace text, message_id text, type text, url text, ip text, country text, region text, city text, created_at timestamptz NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS email_events_message_idx ON email_events(message_id); CREATE INDEX IF NOT EXISTS email_events_token_idx ON email_events(token)';
 
 function openSqlite(providedDb,dataDir){
  const ownsDb=!providedDb;
@@ -28,12 +28,20 @@ function openSqlite(providedDb,dataDir){
   const ins=db.prepare('INSERT OR IGNORE INTO workspace_state VALUES (1,0,?)');
   const upd=db.prepare('UPDATE workspace_state SET revision=?,document=? WHERE id=1 AND revision=?');
   const insAudit=db.prepare('INSERT INTO verification_audit(workspace,project,lead,contact,email,status,score,safe_to_send,source,verified_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  const insSend=db.prepare('INSERT OR IGNORE INTO email_sends(token,workspace,message_id,thread_id,subject,created_at) VALUES (?,?,?,?,?,?)');
+  const getSend=db.prepare('SELECT workspace,message_id FROM email_sends WHERE token=?');
+  const insEvent=db.prepare('INSERT INTO email_events(token,workspace,message_id,type,url,ip,country,region,city,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  const listEvents=db.prepare('SELECT type,url,ip,country,region,city,created_at FROM email_events WHERE message_id=? ORDER BY created_at,id');
   return {
    backend:'sqlite',
    async getState(){const r=get.get();return r?{revision:r.revision,document:r.document}:null;},
    async seed(document){ins.run(document);},
    async save(revision,document,expectedRevision){return upd.run(revision,document,expectedRevision).changes===1;},
    async recordVerification(v){insAudit.run(v.workspace,v.project,v.lead,v.contact,v.email,v.status,v.score??null,v.safeToSend?1:0,v.source,new Date().toISOString());},
+   async recordEmailSend(s){insSend.run(s.token,s.workspace,s.messageId,s.threadId||'',s.subject||'',new Date().toISOString());},
+   async resolveEmailSend(token){const r=getSend.get(token);return r?{workspace:r.workspace,messageId:r.message_id}:null;},
+   async recordEmailEvent(ev){insEvent.run(ev.token,ev.workspace,ev.messageId,ev.type,ev.url||null,ev.ip||null,ev.country||null,ev.region||null,ev.city||null,new Date().toISOString());},
+   async listEmailEvents(messageId){return listEvents.all(messageId).map(r=>({type:r.type,url:r.url,ip:r.ip,country:r.country,region:r.region,city:r.city,at:r.created_at}));},
    async close(){if(ownsDb)db.close();},
   };
 }
@@ -89,8 +97,12 @@ async function openPostgres(url){
   async getState(){const r=await run('SELECT revision,document FROM workspace_state WHERE id=1');return r.rows[0]?{revision:r.rows[0].revision,document:r.rows[0].document}:null;},
   async seed(document){await run('INSERT INTO workspace_state(id,revision,document) VALUES (1,0,$1) ON CONFLICT (id) DO NOTHING',[document]);},
    async save(revision,document,expectedRevision){const r=await run('UPDATE workspace_state SET revision=$1,document=$2 WHERE id=1 AND revision=$3',[revision,document,expectedRevision]);return r.rowCount===1;},
-   async recordVerification(v){await run('SELECT record_verification($1,$2,$3,$4,$5,$6,$7,$8,$9)',[v.workspace,v.project,v.lead,v.contact,v.email,v.status,v.score??null,v.safeToSend===true,v.source]);},
-  // Bound shutdown so a connection stuck mid-wake cannot hang process exit.
+    async recordVerification(v){await run('SELECT record_verification($1,$2,$3,$4,$5,$6,$7,$8,$9)',[v.workspace,v.project,v.lead,v.contact,v.email,v.status,v.score??null,v.safeToSend===true,v.source]);},
+   async recordEmailSend(s){await run('INSERT INTO email_sends(token,workspace,message_id,thread_id,subject) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (token) DO NOTHING',[s.token,s.workspace,s.messageId,s.threadId||'',s.subject||'']);},
+   async resolveEmailSend(token){const r=await run('SELECT workspace,message_id FROM email_sends WHERE token=$1',[token]);return r.rows[0]?{workspace:r.rows[0].workspace,messageId:r.rows[0].message_id}:null;},
+   async recordEmailEvent(ev){await run('INSERT INTO email_events(token,workspace,message_id,type,url,ip,country,region,city) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',[ev.token,ev.workspace,ev.messageId,ev.type,ev.url||null,ev.ip||null,ev.country||null,ev.region||null,ev.city||null]);},
+   async listEmailEvents(messageId){const r=await run('SELECT type,url,ip,country,region,city,created_at FROM email_events WHERE message_id=$1 ORDER BY created_at,id',[messageId]);return r.rows.map(x=>({type:x.type,url:x.url,ip:x.ip,country:x.country,region:x.region,city:x.city,at:x.created_at}));},
+   // Bound shutdown so a connection stuck mid-wake cannot hang process exit.
   async close(){await Promise.race([pool.end(),sleep(10_000)]);},
  };
 }

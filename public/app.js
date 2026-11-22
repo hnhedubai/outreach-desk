@@ -6,7 +6,7 @@ import {parseCsv,parseWorkbook} from './spreadsheet.js';
 import {safeHref} from './sanitize.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#dialog'),toast=document.querySelector('#toast');
-let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mail=null,ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
+let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mailTracking=false,mail=null,ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
 const workspace=()=>state.workspaces.find(x=>x.id===state.active)||state.workspaces[0];
 function route(){
  const parts=location.pathname.split('/').filter(Boolean).map(x=>{try{return decodeURIComponent(x);}catch{return x;}});
@@ -103,6 +103,7 @@ function render({keepScroll=true,restoreInput}={}){
   }
    document.title=labelOf(r)+' · Vitalise';
    wireMailFrames();
+   wireTracking();
  }catch(error){
   console.error(error);
   try{notify(renderErrorMessage,true);}catch(notifyError){console.error(notifyError);}
@@ -132,6 +133,23 @@ addEventListener('message',e=>{
   if(d.__mailready===true){if(!f.dataset.filled){f.dataset.filled='1';postMailFrame(f);}return;}
   if(typeof d.__mailheight==='number'){f.style.height=Math.max(60,Math.min(20000,d.__mailheight))+'px';}
 });
+// Fill each sent message's tracking badge once, when engagement tracking is enabled.
+function wireTracking(){
+  if(!mailTracking)return;
+  for(const el of app.querySelectorAll('.th-msg-track[data-track]')){
+    if(el.dataset.loaded)continue;
+    el.dataset.loaded='1';
+    const id=el.getAttribute('data-track');
+    request('/api/mail/tracking?messageId='+encodeURIComponent(id)).then(t=>{
+      if(!t.openCount&&!t.clickCount){el.innerHTML='<span class="muted small">No opens or clicks yet.</span>';return;}
+      const last=t.lastOpen?new Date(t.lastOpen).toLocaleString('en-CA'):'—';
+      const loc=t.locations&&t.locations.length?' · '+e(t.locations.join(' / ')):'';
+      el.innerHTML='<span class="badge ok">👁 '+e(String(t.openCount))+' open'+(t.openCount===1?'':'s')+'</span>'
+        +(t.clickCount?'<span class="badge">🔗 '+e(String(t.clickCount))+' click'+(t.clickCount===1?'':'s')+'</span>':'')
+        +'<span class="muted small">last open '+e(last)+loc+'</span>';
+    }).catch(()=>{el.innerHTML='';});
+  }
+}
 function notify(text,error=false){
  toast.textContent=text;toast.className='show'+(error?' error':'');clearTimeout(noticeTimer);
  noticeTimer=setTimeout(()=>{toast.className='';},5200);
@@ -150,7 +168,7 @@ async function request(path,body){
  if(!res.ok)throw Object.assign(new Error(data.error||'Request failed.'),{status:res.status});
  return data;
 }
-async function refresh(){({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend}=await request('/api/state'));try{mail=await request('/api/mail');}catch(error){mail=null;console.error('Mail settings load failed:',error.message);}}
+async function refresh(){({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend,mailTracking}=await request('/api/state'));try{mail=await request('/api/mail');}catch(error){mail=null;console.error('Mail settings load failed:',error.message);}}
 // Live inbox: the server pushes an SSE event the instant the IMAP IDLE watcher (or a
 // manual fetch) imports mail, so an open Thread tab updates without a reload. Opened once
 // per authenticated session; the browser reconnects automatically if the stream drops.
@@ -178,7 +196,7 @@ async function action(type,input={},options={}){
   const context=options.context||{workspace:r.ws.id,project:r.p?.id,lead:r.lead?.id};
   const payload={...context,...input};
   const out=await request('/api/action',{type,input:payload,revision:options.revision??state.revision});
-   ({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend}=out);
+   ({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend,mailTracking}=out);
   if(dialog.open&&!options.context)dialog.close();
   if(options.after)options.after(out.result);
   render();
@@ -604,7 +622,7 @@ function applyFormat(cmd,value,editor){
    const original=button.textContent;busy=true;button.disabled=true;button.textContent='Fetching…';
    try{
     const out=await request('/api/mail/fetch',{workspace:r.ws.id,revision:state.revision});
-    ({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend}=out);
+    ({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend,mailTracking}=out);
     const added=(out.result&&out.result.added)||0;
     ui.threadView='inbox';ui.threadFolder='inbox';
     render();
@@ -770,7 +788,7 @@ function applyFormat(cmd,value,editor){
     if(type==='verify-email')body.contact=d.id;
     const out=await request('/api/verify-emails',body);
     if(href!==location.pathname||view!==ui)return;
-    ({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend}=out);
+    ({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend,mailTracking}=out);
     render();
     const res=out.result||{};
     if(res.verified)notify(res.verified+(res.verified===1?' email verified.':' emails verified.'));

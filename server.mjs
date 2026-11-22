@@ -13,6 +13,7 @@ import {mailSettingsPublic,saveMailSettings,loadMailSettings,assertSafeImapHost}
  import {fetchRecentMail,imapConfigured} from './imap.mjs';
 import {createMailServer} from './mail-server.mjs';
 import {sendConfigured,sendViaRelay} from './mail-send.mjs';
+import {newTrackingToken,trackingBaseUrl,trackingPixel,wrapLinks,wrapTextLinks,safeRedirectTarget,clientIp,lookupLocation} from './tracking.mjs';
 import {authUsername,clearSessions,createSession,destroySession,ensureAuth,ensureAdminPassword,initSessions,readAuth,sessionFrom,setPassword,verifyPassword} from './auth.mjs';
 export function classifyStreamError(error,req){
  if(error&&error.status)return {status:error.status,message:error.message};
@@ -114,8 +115,8 @@ function stateResponse(state,result){
  for(const workspace of state.workspaces)for(const project of workspace.projects)for(const lead of project.leads){
   if(lead.jevFit)lead.jevFit.stale=!currentJevFit(project,lead);
  }
-   return {state,result,webSearch:keyAvailable(),jevAvailable:jevAvailable(),firecrawlAvailable:firecrawlAvailable(),
-    perplexityAvailable:perplexityAvailable(),limaAvailable:limaAvailable(),reoonAvailable:reoonAvailable(),mailSend:sendConfigured()};
+    return {state,result,webSearch:keyAvailable(),jevAvailable:jevAvailable(),firecrawlAvailable:firecrawlAvailable(),
+     perplexityAvailable:perplexityAvailable(),limaAvailable:limaAvailable(),reoonAvailable:reoonAvailable(),mailSend:sendConfigured(),mailTracking:process.env.MAIL_TRACKING==='1'};
 }
 function scoringTarget(state,input){
  const workspace=state.workspaces.find(workspace=>workspace.id===input?.workspace);
@@ -277,8 +278,38 @@ function exportAudit(ws,project,from,to,format){
   const u=new URL(req.url,'http://localhost');
   if(u.pathname==='/api/auth/status'&&req.method==='GET'){
    send(res,200,{authenticated:Boolean(sessionFrom(req)),configured:Boolean(auth.configured)});
-   return;
+    return;
   }
+    // Public engagement-tracking endpoints. Hit by remote mail clients with no session, so
+    // they run before the auth gate. An unknown token never writes; the pixel always returns
+    // a gif (no enumeration oracle), and the click redirect is validated against open-redirect
+    // and private-host targets. Inherent caveat: link-scanners and image prefetchers inflate
+    // open counts — treat tracking as directional, not exact.
+    if(u.pathname.startsWith('/t/o/')&&req.method==='GET'){
+      let token='';try{token=decodeURIComponent(u.pathname.slice(6)).replace(/\.gif$/i,'').slice(0,64);}catch{}
+      try{ // tracking must never break the pixel: swallow any DB/geo fault and still serve the gif
+        const sendRec=token&&await store.resolveEmailSend(token);
+        if(sendRec){const ip=clientIp(req),loc=await lookupLocation(ip);
+          await store.recordEmailEvent({token,workspace:sendRec.workspace,messageId:sendRec.messageId,type:'open',ip,country:loc?.country,region:loc?.region,city:loc?.city});}
+      }catch{/* ignore */}
+      res.writeHead(200,{'Content-Type':'image/gif','Cache-Control':'no-store, no-cache, must-revalidate','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer'});
+      res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));
+      return;
+    }
+    if(u.pathname.startsWith('/t/c/')&&req.method==='GET'){
+      let token='';try{token=decodeURIComponent(u.pathname.slice(6)).slice(0,64);}catch{}
+      const target=safeRedirectTarget(u.searchParams.get('u'));
+      if(!target){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'});res.end('Not found');return;}
+      let sendRec=null;
+      try{sendRec=token&&await store.resolveEmailSend(token);}catch{/* DB down → cannot verify token */}
+      if(!sendRec){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'});res.end('Not found');return;}
+      try{const ip=clientIp(req),loc=await lookupLocation(ip); // logging failure must not block the redirect
+        await store.recordEmailEvent({token,workspace:sendRec.workspace,messageId:sendRec.messageId,type:'click',url:target.slice(0,2000),ip,country:loc?.country,region:loc?.region,city:loc?.city});
+      }catch{/* ignore */}
+      res.writeHead(302,{Location:target,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer'});
+      res.end();
+      return;
+    }
     // Inbound email viewer: a separate document with its OWN permissive CSP (remote images
     // allowed) loaded in a sandboxed, opaque-origin iframe. Kept before the generic static/
     // client-route handlers so it is never swallowed by the index.html fallback.
@@ -342,6 +373,17 @@ function exportAudit(ws,project,from,to,format){
   // Mailbox (IMAP) settings for Thread. The password is stored encrypted in the data dir
   // and never returned to the browser — only a masked view comes back here.
   if(u.pathname==='/api/mail'&&req.method==='GET'){send(res,200,await mailSettingsPublic(dataDir));return;}
+  // Engagement summary for one sent message. Session-gated (below the /api auth gate), so
+  // tracking events are never exposed unauthenticated.
+  if(u.pathname==='/api/mail/tracking'&&req.method==='GET'){
+    const messageId=String(u.searchParams.get('messageId')||'').slice(0,80);
+    if(!messageId){send(res,400,{error:'messageId required.'});return;}
+    const events=await store.listEmailEvents(messageId);
+    const opens=events.filter(x=>x.type==='open'),clicks=events.filter(x=>x.type==='click');
+    const locations=[...new Set([...opens,...clicks].map(x=>[x.country,x.region,x.city].filter(Boolean).join(', ')).filter(Boolean))];
+    send(res,200,{events,openCount:opens.length,lastOpen:opens.length?opens.at(-1).at:null,clickCount:clicks.length,locations});
+    return;
+  }
   if(u.pathname==='/api/mail/save'){
     requirePost(req);
     const input=await body(req,50_000);
@@ -412,6 +454,14 @@ function exportAudit(ws,project,from,to,format){
       to:message.to.map(p=>p.email).filter(Boolean),cc:message.cc.map(p=>p.email).filter(Boolean),
       subject:thread.subject||'(no subject)',html:message.bodyHtml||'',text:message.bodyText||'',
       smtpUser:settings.user,smtpPass:settings.password||''};
+    // Opt-in engagement tracking: only the relayed copy gets a pixel + wrapped links; the
+    // stored Sent message keeps its original clean, human markup. Off unless MAIL_TRACKING=1.
+    if(process.env.MAIL_TRACKING==='1'){
+      const token=newTrackingToken(),base=trackingBaseUrl(req);
+      await store.recordEmailSend({token,workspace:ws.id,messageId:message.id,threadId:thread.id,subject:email.subject});
+      email.html=wrapLinks(email.html,base,token)+trackingPixel(base,token);
+      email.text=wrapTextLinks(email.text,base,token);
+    }
     let status='sent',err='';
     try{await sendViaRelay(email);}catch(error){status='failed';err=error.message;}
     perform(state,'thread-send-status',{workspace:ws.id,threadId:thread.id,messageId:message.id,status,error:err});
