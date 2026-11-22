@@ -116,3 +116,30 @@ test('GET /api/mail/tracking requires a session',async()=>{
   const r=await request({path:'/api/mail/tracking?messageId=m1'});
   assert.equal(r.status,401);
 });
+
+// Regression: a genuine tracked token must actually record. This caught a slice() off-by-one
+// that silently truncated every token, so the endpoints returned 200/404 without ever logging.
+test('a real tracked token records an open when the pixel is fetched',async()=>{
+  const token=newTrackingToken();
+  const st=await openStore({dataDir});
+  await st.recordEmailSend({token,workspace:'w-test',messageId:'m-open',threadId:'t-test',subject:'probe'});
+  const r=await request({path:'/t/o/'+token+'.gif'});
+  assert.equal(r.status,200);
+  const events=await st.listEmailEvents('m-open');
+  assert.equal(events.length,1,'pixel load recorded exactly one open for the real token');
+  assert.equal(events[0].type,'open');
+  await st.close();
+});
+
+test('a real tracked token records a click and 302-redirects to a safe target',async()=>{
+  const token=newTrackingToken();
+  const st=await openStore({dataDir});
+  await st.recordEmailSend({token,workspace:'w-test',messageId:'m-click',threadId:'t-test',subject:'probe'});
+  const r=await request({path:'/t/c/'+token+'?u='+encodeURIComponent('https://example.com/x')});
+  assert.equal(r.status,302);
+  assert.equal(r.headers.location,'https://example.com/x');
+  const events=await st.listEmailEvents('m-click');
+  assert.equal(events.length,1,'click recorded for the real token');
+  assert.equal(events[0].type,'click');
+  await st.close();
+});

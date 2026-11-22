@@ -286,7 +286,7 @@ function exportAudit(ws,project,from,to,format){
     // and private-host targets. Inherent caveat: link-scanners and image prefetchers inflate
     // open counts — treat tracking as directional, not exact.
     if(u.pathname.startsWith('/t/o/')&&req.method==='GET'){
-      let token='';try{token=decodeURIComponent(u.pathname.slice(6)).replace(/\.gif$/i,'').slice(0,64);}catch{}
+      let token='';try{token=decodeURIComponent(u.pathname.slice(5)).replace(/\.gif$/i,'').slice(0,64);}catch{}
       try{ // tracking must never break the pixel: swallow any DB/geo fault and still serve the gif
         const sendRec=token&&await store.resolveEmailSend(token);
         if(sendRec){const ip=clientIp(req),loc=await lookupLocation(ip);
@@ -297,7 +297,7 @@ function exportAudit(ws,project,from,to,format){
       return;
     }
     if(u.pathname.startsWith('/t/c/')&&req.method==='GET'){
-      let token='';try{token=decodeURIComponent(u.pathname.slice(6)).slice(0,64);}catch{}
+      let token='';try{token=decodeURIComponent(u.pathname.slice(5)).slice(0,64);}catch{}
       const target=safeRedirectTarget(u.searchParams.get('u'));
       if(!target){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'});res.end('Not found');return;}
       let sendRec=null;
