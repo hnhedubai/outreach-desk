@@ -112,21 +112,25 @@ function render({keepScroll=true,restoreInput}={}){
 // Deliver each inbound email's raw HTML into its sandboxed /mailview iframe and size the
 // frame to the rendered content. The iframe runs in an opaque origin (sandbox="allow-scripts"
 // without allow-same-origin), so the email's markup/scripts can never read app state or cookies.
+function postMailFrame(f){
+  const html=f.getAttribute('data-mailhtml')||'';
+  try{f.contentWindow&&f.contentWindow.postMessage({__mailhtml:html},'*');}catch{}
+}
 function wireMailFrames(){
   for(const f of app.querySelectorAll('iframe.th-msg-frame[data-mailhtml]')){
-    if(f.dataset.wired)continue;
-    f.dataset.wired='1';
-    const html=f.getAttribute('data-mailhtml')||'';
-    const push=()=>{try{f.contentWindow&&f.contentWindow.postMessage({__mailhtml:html},'*');}catch{}};
-    f.addEventListener('load',push);
-    push();
+    // The viewer announces readiness (and again on load); the shared message handler below
+    // delivers the HTML once, so there is no race with the iframe's own load timing.
+    if(!f.dataset.wired){f.dataset.wired='1';f.addEventListener('load',()=>postMailFrame(f));}
   }
 }
 addEventListener('message',e=>{
-  if(!e.data||typeof e.data.__mailheight!=='number')return;
-  for(const f of app.querySelectorAll('iframe.th-msg-frame')){
-    if(f.contentWindow===e.source){const h=Math.max(60,Math.min(20000,e.data.__mailheight));f.style.height=h+'px';break;}
-  }
+  const d=e&&e.data;
+  if(!d||typeof d!=='object')return;
+  let f=null;
+  for(const el of app.querySelectorAll('iframe.th-msg-frame')){if(el.contentWindow===e.source){f=el;break;}}
+  if(!f)return; // ignore messages not from one of our email iframes
+  if(d.__mailready===true){if(!f.dataset.filled){f.dataset.filled='1';postMailFrame(f);}return;}
+  if(typeof d.__mailheight==='number'){f.style.height=Math.max(60,Math.min(20000,d.__mailheight))+'px';}
 });
 function notify(text,error=false){
  toast.textContent=text;toast.className='show'+(error?' error':'');clearTimeout(noticeTimer);

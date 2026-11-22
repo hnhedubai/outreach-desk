@@ -286,7 +286,12 @@ function exportAudit(ws,project,from,to,format){
       try{
         res.writeHead(200,{'Content-Type':mime.html,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
           'X-Robots-Tag':'noindex, nofollow',
-          'Content-Security-Policy':"default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src *; connect-src 'none'; base-uri 'none'; form-action 'none'","Referrer-Policy":"no-referrer"});
+          // Defense in depth: `frame-ancestors 'self'` blocks any third-party page from framing
+          // this same-origin document, and `sandbox allow-scripts` forces an opaque origin even
+          // if it IS framed — so injected email markup can never read app cookies or call /api
+          // with the session. (The iframe's sandbox attribute alone is not enough, since a
+          // cross-site <iframe> would omit it.)
+          'Content-Security-Policy':"default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src *; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts","Referrer-Policy":"no-referrer"});
         res.end(await readFile(join(root,'public','mailview.html')));
       }catch{/* client disconnected before the response completed */}
       return;
