@@ -31,10 +31,14 @@ export function threadAction(ws,type,input){
       // single 'uid:' entry a missing uid would otherwise produce) and is still ingested.
       const key=raw.messageId?String(raw.messageId):(raw.uid!==undefined?'uid:'+raw.uid:'');
       if(key&&known.has(key))continue;
-      const bodyHtml=String(raw.html||'').trim()
-        ?String(raw.html)
+      // Keep the sender's exact markup for faithful display in a sandboxed iframe; `bodyHtml`
+      // stays the sanitised projection used for snippets, search and plain rendering.
+      const rawHtml=String(raw.html||'');
+      const bodyHtml=rawHtml.trim()
+        ?rawHtml
         :'<div>'+esc(String(raw.text||'')).replace(/\r?\n/g,'<br>')+'</div>';
       const message=newMessage({direction:'in',from,to,bodyHtml,kind:'message'});
+      if(rawHtml.trim())message.rawHtml=rawHtml;
       if(raw.messageId)message.mailMessageId=String(raw.messageId).slice(0,500);
       if(raw.uid!==undefined)message.mailUid=raw.uid;
       if(raw.date)message.at=tidy(raw.date,40)||message.at;

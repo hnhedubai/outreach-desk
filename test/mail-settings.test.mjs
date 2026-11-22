@@ -137,6 +137,28 @@ test('thread-ingest skips messages without a sender address and sanitises HTML b
   assert.ok(/Hi/.test(body),'the safe text survives');
 });
 
+test('thread-ingest keeps the sender exact markup in rawHtml while bodyHtml stays sanitised',()=>{
+  const s=structuredClone(createState());
+  const ws=s.workspaces.find(w=>w.id===WS);
+  const rich='<table width="600"><tr><td><img src="https://x.test/pic.png" width="600" height="200">Hi</td></tr></table>';
+  perform(s,'thread-ingest',{workspace:WS,messages:[msg({messageId:'<rich@z>',html:rich})]});
+  const m=ws.threads[0].messages[0];
+  assert.equal(m.rawHtml,rich,'rawHtml stores the sender HTML verbatim, including <img> and width attributes');
+  assert.ok(/<img/.test(m.rawHtml)&&/width="600"/.test(m.rawHtml),'the exact markup survives untouched in rawHtml');
+  assert.ok(!/<img/.test(m.bodyHtml),'the sanitised bodyHtml drops disallowed <img>');
+  assert.ok(!/width="600"/.test(m.bodyHtml),'the sanitised bodyHtml strips the disallowed width attribute');
+  assert.ok(/Hi/.test(m.bodyHtml)&&/<table/.test(m.bodyHtml),'safe structure/text is preserved in bodyHtml');
+});
+
+test('thread-ingest does not set rawHtml for text-only messages',()=>{
+  const s=structuredClone(createState());
+  const ws=s.workspaces.find(w=>w.id===WS);
+  perform(s,'thread-ingest',{workspace:WS,messages:[msg({messageId:'<txt@z>',html:'',text:'plain only'})]});
+  const m=ws.threads[0].messages[0];
+  assert.equal(m.rawHtml,undefined,'a text-only inbound has no rawHtml, so the reader falls back to bodyHtml');
+  assert.ok(/plain only/.test(m.bodyHtml),'the text projection is still stored in bodyHtml');
+});
+
 test('ipIsPrivateOrReserved blocks internal ranges and allows public addresses',()=>{
   for(const bad of ['0.0.0.0','10.1.2.3','127.0.0.1','169.254.169.254','172.16.5.5','172.31.9.9','192.168.0.7','100.64.1.2','100.127.255.255','198.18.0.1','224.0.0.5','240.0.0.1','::1','::','fe80::1','fc00::1','fd12:3456::7891','ff02::1','100::1','2001:db8::1','::ffff:127.0.0.1','::ffff:7f00:1','2002:7f00:1::']){
     assert.equal(ipIsPrivateOrReserved(bad),true,`${bad} must be treated as private/reserved`);

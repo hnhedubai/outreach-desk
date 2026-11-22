@@ -279,7 +279,19 @@ function exportAudit(ws,project,from,to,format){
    send(res,200,{authenticated:Boolean(sessionFrom(req)),configured:Boolean(auth.configured)});
    return;
   }
-   const publicFile=paths.get(u.pathname);
+    // Inbound email viewer: a separate document with its OWN permissive CSP (remote images
+    // allowed) loaded in a sandboxed, opaque-origin iframe. Kept before the generic static/
+    // client-route handlers so it is never swallowed by the index.html fallback.
+    if(u.pathname==='/mailview'&&req.method==='GET'){
+      try{
+        res.writeHead(200,{'Content-Type':mime.html,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+          'X-Robots-Tag':'noindex, nofollow',
+          'Content-Security-Policy':"default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src *; connect-src 'none'; base-uri 'none'; form-action 'none'","Referrer-Policy":"no-referrer"});
+        res.end(await readFile(join(root,'public','mailview.html')));
+      }catch{/* client disconnected before the response completed */}
+      return;
+    }
+    const publicFile=paths.get(u.pathname);
    if(req.method==='GET'&&publicFile){
     send(res,200,await readFile(join(root,'public',publicFile)),mime[publicFile.split('.').at(-1)]);
     return;

@@ -101,13 +101,33 @@ function render({keepScroll=true,restoreInput}={}){
    const input=app.querySelector('[data-input="'+CSS.escape(restoreInput.key)+'"]');
    if(input){input.focus({preventScroll:true});try{input.setSelectionRange(restoreInput.start,restoreInput.end);}catch{}}
   }
-  document.title=labelOf(r)+' · Vitalise';
+   document.title=labelOf(r)+' · Vitalise';
+   wireMailFrames();
  }catch(error){
   console.error(error);
   try{notify(renderErrorMessage,true);}catch(notifyError){console.error(notifyError);}
   fallbackView();
  }
 }
+// Deliver each inbound email's raw HTML into its sandboxed /mailview iframe and size the
+// frame to the rendered content. The iframe runs in an opaque origin (sandbox="allow-scripts"
+// without allow-same-origin), so the email's markup/scripts can never read app state or cookies.
+function wireMailFrames(){
+  for(const f of app.querySelectorAll('iframe.th-msg-frame[data-mailhtml]')){
+    if(f.dataset.wired)continue;
+    f.dataset.wired='1';
+    const html=f.getAttribute('data-mailhtml')||'';
+    const push=()=>{try{f.contentWindow&&f.contentWindow.postMessage({__mailhtml:html},'*');}catch{}};
+    f.addEventListener('load',push);
+    push();
+  }
+}
+addEventListener('message',e=>{
+  if(!e.data||typeof e.data.__mailheight!=='number')return;
+  for(const f of app.querySelectorAll('iframe.th-msg-frame')){
+    if(f.contentWindow===e.source){const h=Math.max(60,Math.min(20000,e.data.__mailheight));f.style.height=h+'px';break;}
+  }
+});
 function notify(text,error=false){
  toast.textContent=text;toast.className='show'+(error?' error':'');clearTimeout(noticeTimer);
  noticeTimer=setTimeout(()=>{toast.className='';},5200);
