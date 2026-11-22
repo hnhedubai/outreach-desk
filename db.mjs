@@ -34,7 +34,7 @@ function openSqlite(providedDb,dataDir){
   const listEvents=db.prepare('SELECT type,url,ip,country,region,city,created_at FROM email_events WHERE message_id=? ORDER BY created_at,id');
   const insSched=db.prepare('INSERT INTO scheduled_sends(id,workspace,message_id,thread_id,payload,send_at,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)');
   const getSched=db.prepare('SELECT id,workspace,message_id,thread_id,payload,send_at,status,qstash_id,created_at,updated_at FROM scheduled_sends WHERE id=?');
-  const updSched=db.prepare('UPDATE scheduled_sends SET status=?,message_id=?,thread_id=?,qstash_id=?,updated_at=? WHERE id=?');
+  const updSched=db.prepare('UPDATE scheduled_sends SET status=COALESCE(?,status),message_id=COALESCE(?,message_id),thread_id=COALESCE(?,thread_id),qstash_id=COALESCE(?,qstash_id),updated_at=? WHERE id=?');
   const listSched=db.prepare('SELECT id,workspace,send_at,status FROM scheduled_sends WHERE workspace=? AND status=\'pending\' ORDER BY send_at');
   const delSched=db.prepare('DELETE FROM scheduled_sends WHERE id=?');
   return {
@@ -114,7 +114,7 @@ async function openPostgres(url){
    async listEmailEvents(messageId){const r=await run('SELECT type,url,ip,country,region,city,created_at FROM email_events WHERE message_id=$1 ORDER BY created_at,id',[messageId]);return r.rows.map(x=>({type:x.type,url:x.url,ip:x.ip,country:x.country,region:x.region,city:x.city,at:x.created_at}));},
    async recordScheduledSend(s){await run('INSERT INTO scheduled_sends(id,workspace,message_id,thread_id,payload,send_at,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',[s.id,s.workspace,s.messageId||null,s.threadId||null,s.payload,s.sendAt,'pending',new Date().toISOString(),new Date().toISOString()]);},
    async getScheduledSend(id){const r=await run('SELECT id,workspace,message_id,thread_id,payload,send_at,status,qstash_id,created_at,updated_at FROM scheduled_sends WHERE id=$1',[id]);return r.rows[0]?{id:r.rows[0].id,workspace:r.rows[0].workspace,messageId:r.rows[0].message_id,threadId:r.rows[0].thread_id,payload:r.rows[0].payload,sendAt:r.rows[0].send_at,status:r.rows[0].status,qstashId:r.rows[0].qstash_id,createdAt:r.rows[0].created_at,updatedAt:r.rows[0].updated_at}:null;},
-   async updateScheduledSend(id,f){await run('UPDATE scheduled_sends SET status=$1,message_id=$2,thread_id=$3,qstash_id=$4,updated_at=$5 WHERE id=$6',[f.status,f.messageId||null,f.threadId||null,f.qstashId||null,new Date().toISOString(),id]);},
+   async updateScheduledSend(id,f){await run('UPDATE scheduled_sends SET status=COALESCE($1,status),message_id=COALESCE($2,message_id),thread_id=COALESCE($3,thread_id),qstash_id=COALESCE($4,qstash_id),updated_at=$5 WHERE id=$6',[f.status||null,f.messageId||null,f.threadId||null,f.qstashId||null,new Date().toISOString(),id]);},
    async listScheduledSends(workspace){const r=await run('SELECT id,workspace,send_at,status FROM scheduled_sends WHERE workspace=$1 AND status=\'pending\' ORDER BY send_at',[workspace]);return r.rows.map(x=>({id:x.id,workspace:x.workspace,sendAt:x.send_at,status:x.status}));},
    async deleteScheduledSend(id){await run('DELETE FROM scheduled_sends WHERE id=$1',[id]);},
    // Bound shutdown so a connection stuck mid-wake cannot hang process exit.

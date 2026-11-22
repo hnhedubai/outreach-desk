@@ -3,7 +3,7 @@ import {workspacePage,quoteTrail} from './workspace.js';
 import {projectPage} from './project.js';
 import {leadPage,newProjectPage,findPage,importPage,leadFields,personFields} from './flow.js';
 import {parseCsv,parseWorkbook} from './spreadsheet.js';
-import {safeHref} from './sanitize.js';
+import {safeHref,htmlToText} from './sanitize.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#dialog'),toast=document.querySelector('#toast');
 let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mailTracking=false,mail=null,ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
@@ -905,7 +905,7 @@ async function onSubmit(event){
    const bad=invalidRecips();
    if(bad.length){notify('Remove the invalid address'+(bad.length>1?'es':'')+': '+bad.join(', '),true);return;}
    try{
-     const out=await request('/api/mail/schedule',{workspace:workspace()?.id||'',sendAt:data.sendAt,draft:{to:f.to,cc:f.cc,subject:f.subject,bodyHtml:f.bodyHtml,bodyText:f.bodyText||''}});
+     const out=await request('/api/mail/schedule',{workspace:workspace()?.id||'',sendAt:new Date(data.sendAt).toISOString(),draft:{to:f.to,cc:f.cc,subject:f.subject,bodyHtml:f.bodyHtml,bodyText:htmlToText(f.bodyHtml||'')}});
      dialog.close();ui.threadDraft=null;ui.threadView='inbox';clearSnapshot();render();
      notify('Scheduled for '+new Date(out.sendAt||data.sendAt).toLocaleString());
    }catch(error){notify(error.message,true);}
