@@ -96,7 +96,7 @@ function threadReader(ws,ui,t,se){
       // Inbound renders the sender's EXACT markup in a sandboxed, opaque-origin iframe fed by
       // app.js via postMessage; remote images load, scripts are isolated from the app.
       :'<iframe class="th-msg-frame" sandbox="allow-scripts" src="/mailview" loading="lazy" data-mailhtml="'+e(m.rawHtml)+'"></iframe>')
-    +(mine?'<div class="th-msg-track" data-track="'+e(m.id)+'"></div>':'')
+    +(mine?'<div class="th-msg-track" data-track="'+e(m.id)+'" data-send="'+e(m.sendStatus||'')+'"></div>':'')
     +'</div>';};
  return '<div class="th-reader-head"><h2>'+e(t.subject)+'</h2>'+
   '<div class="th-reader-tools">'+

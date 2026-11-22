@@ -133,21 +133,29 @@ addEventListener('message',e=>{
   if(d.__mailready===true){if(!f.dataset.filled){f.dataset.filled='1';postMailFrame(f);}return;}
   if(typeof d.__mailheight==='number'){f.style.height=Math.max(60,Math.min(20000,d.__mailheight))+'px';}
 });
-// Fill each sent message's tracking badge once, when engagement tracking is enabled.
+// Delivery-status chip for a sent message. Precedence: Clicked > Read > Delivered >
+// Undelivered. Delivered/Undelivered come from the stored relay outcome (sendStatus); Read/
+// Clicked come from tracking events. Shows the base state instantly, upgrades once events load.
+function messageStatusChip(send,openCount,clickCount){
+  if(send==='failed')return {cls:'undelivered',text:'Undelivered'}; // a known relay failure always wins
+  if(clickCount>0)return {cls:'clicked',text:'Clicked'};
+  if(openCount>0)return {cls:'read',text:'Read'};
+  if(send==='sent')return {cls:'delivered',text:'Delivered'};
+  return null;
+}
 function wireTracking(){
-  if(!mailTracking)return;
   for(const el of app.querySelectorAll('.th-msg-track[data-track]')){
-    if(el.dataset.loaded)continue;
-    el.dataset.loaded='1';
-    const id=el.getAttribute('data-track');
-    request('/api/mail/tracking?messageId='+encodeURIComponent(id)).then(t=>{
-      if(!t.openCount&&!t.clickCount){el.innerHTML='<span class="muted small">No opens or clicks yet.</span>';return;}
-      const last=t.lastOpen?new Date(t.lastOpen).toLocaleString('en-CA'):'—';
-      const loc=t.locations&&t.locations.length?' · '+e(t.locations.join(' / ')):'';
-      el.innerHTML='<span class="badge ok">👁 '+e(String(t.openCount))+' open'+(t.openCount===1?'':'s')+'</span>'
-        +(t.clickCount?'<span class="badge">🔗 '+e(String(t.clickCount))+' click'+(t.clickCount===1?'':'s')+'</span>':'')
-        +'<span class="muted small">last open '+e(last)+loc+'</span>';
-    }).catch(()=>{el.innerHTML='';});
+    const send=el.getAttribute('data-send')||'';
+    const paint=(openCount,clickCount)=>{
+      const s=messageStatusChip(send,openCount,clickCount);
+      el.innerHTML=s?'<span class="th-status '+s.cls+'">'+s.text+'</span>':'';
+    };
+    paint(0,0); // base Delivered/Undelivered now
+    if(mailTracking&&!el.dataset.loaded){
+      el.dataset.loaded='1';
+      const id=el.getAttribute('data-track');
+      request('/api/mail/tracking?messageId='+encodeURIComponent(id)).then(t=>paint(t.openCount||0,t.clickCount||0)).catch(()=>{});
+    }
   }
 }
 function notify(text,error=false){
