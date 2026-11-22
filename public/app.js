@@ -260,9 +260,15 @@ function openDialog(kind,info={}){
  }
  if(kind==='enrichments'){
   title='Recent enrichment';
-  content=(p.enrichments.slice(0,6).map(x=>'<div class="activity"><b>'+e(x.domain)+'</b> '+link('View details',go('lead',p.id,x.leadId,'enrichment'),'btn link')+'</div>').join('')||empty('No enrichments recorded.'))+link('Import and enrichment',go('import',p.id),'btn link');
- }
-  if(!title)return;
+   content=(p.enrichments.slice(0,6).map(x=>'<div class="activity"><b>'+e(x.domain)+'</b> '+link('View details',go('lead',p.id,x.leadId,'enrichment'),'btn link')+'</div>').join('')||empty('No enrichments recorded.'))+link('Import and enrichment',go('import',p.id),'btn link');
+  }
+  if(kind==='schedule'){
+   title='Schedule send';
+   const d=new Date(Date.now()+900_000);const iso=new Date(d.getTime()-d.getTimezoneOffset()*60_000).toISOString().slice(0,16);
+   content=form('schedule','<p class="small muted">This email will be sent at the chosen time.</p>'+
+    field('Send at','sendAt',iso,{type:'datetime-local',required:true,min:iso}),'Schedule');
+  }
+   if(!title)return;
   dialog.className='';
   dialog.innerHTML='<div class="dialog-head"><h2>'+e(title)+'</h2>'+btn('Close','close-dialog','subtle')+'</div>'+content;
  if(!dialog.open)dialog.showModal();
@@ -646,6 +652,7 @@ function applyFormat(cmd,value,editor){
    if(type==='thread-select'){ui.threadId=d.id;render();return;}
       if(type==='thread-compose'){const d=ui.threadDraft,fresh={mode:'compose',to:[],cc:[],subject:'',bodyHtml:composeTemplateHtml()};if(!d){const snap=loadSnapshot();ui.threadDraft=snap&&snap.mode==='compose'?snap:fresh;}else if(d.mode!=='compose')ui.threadDraft=fresh;ui.threadView='compose';render();return;}
      if(type==='thread-discard'){if(hasContent(ui.threadDraft)&&!confirm('Discard this message? Your text will be lost.'))return;ui.threadDraft=null;clearSnapshot();ui.threadView='inbox';render();return;}
+ if(type==='thread-schedule'){openDialog('schedule');return;}
     if(type==='thread-cc-toggle'){ui.showCc=!ui.showCc;render();return;}
     if(type==='thread-reply'||type==='thread-reply-all'||type==='thread-forward'){
      const mode=type==='thread-reply'?'reply':type==='thread-reply-all'?'replyAll':'forward';
@@ -889,6 +896,18 @@ async function onSubmit(event){
    try{
      const out=await request('/api/mail/save',{host:data.host,port:data.port,user:data.user,mailbox:data.mailbox,password:data.password||'',tls:data.tls==='on',workspace:workspace()?.id||''});
     mail=out.settings;render();notify('Mailbox settings saved.');
+   }catch(error){notify(error.message,true);}
+   return;
+  }
+  if(kind==='schedule'){
+   const draft=ui.threadDraft||{};
+   const f=threadForm();
+   const bad=invalidRecips();
+   if(bad.length){notify('Remove the invalid address'+(bad.length>1?'es':'')+': '+bad.join(', '),true);return;}
+   try{
+     const out=await request('/api/mail/schedule',{workspace:workspace()?.id||'',sendAt:data.sendAt,draft:{to:f.to,cc:f.cc,subject:f.subject,bodyHtml:f.bodyHtml,bodyText:f.bodyText||''}});
+     dialog.close();ui.threadDraft=null;ui.threadView='inbox';clearSnapshot();render();
+     notify('Scheduled for '+new Date(out.sendAt||data.sendAt).toLocaleString());
    }catch(error){notify(error.message,true);}
    return;
   }

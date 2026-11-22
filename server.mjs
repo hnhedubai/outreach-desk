@@ -14,6 +14,7 @@ import {mailSettingsPublic,saveMailSettings,loadMailSettings,assertSafeImapHost}
 import {createMailServer} from './mail-server.mjs';
 import {sendConfigured,sendViaRelay} from './mail-send.mjs';
 import {newTrackingToken,trackingBaseUrl,trackingPixel,wrapLinks,wrapTextLinks,safeRedirectTarget,clientIp,lookupLocation} from './tracking.mjs';
+import {newScheduleId,enqueueQStashDelay,cancelQStashDelay} from './schedule.mjs';
 import {authUsername,clearSessions,createSession,destroySession,ensureAuth,ensureAdminPassword,initSessions,readAuth,sessionFrom,setPassword,verifyPassword} from './auth.mjs';
 export function classifyStreamError(error,req){
  if(error&&error.status)return {status:error.status,message:error.message};
@@ -353,6 +354,22 @@ function exportAudit(ws,project,from,to,format){
    send(res,200,{configured:Boolean(await readAuth(dataDir))});
    return;
   }
+  // Public scheduled-send callback: QStash POSTs here at the scheduled deliverAt time.
+  // Loads the stored draft, sends via relay, updates status. No session required.
+  if(u.pathname==='/api/mail/scheduled-send'&&req.method==='POST'){
+    let input;try{input=JSON.parse(await body(req,50_000));}catch{throw requestError(400,'Invalid JSON body.');}
+    const id=String(input.id||'').slice(0,64);
+    if(!id)throw requestError(400,'Missing id.');
+    const rec=await store.getScheduledSend(id);
+    if(!rec)throw requestError(404,'Scheduled send not found.');
+    if(rec.status!=='pending'){send(res,200,{ok:true,alreadySent:rec.status});return;}
+    let payload;try{payload=JSON.parse(rec.payload);}catch{await store.updateScheduledSend(id,{status:'failed'});throw requestError(500,'Corrupt payload.');}
+    let status='sent',err='';
+    try{await sendViaRelay(payload);}catch(error){status='failed';err=error.message||String(error);}
+    await store.updateScheduledSend(id,{status,messageId:payload.messageId||null,threadId:payload.threadId||null});
+    if(status==='failed')throw requestError(502,'Scheduled send failed: '+err);
+    send(res,200,{ok:true,sent:true});return;
+  }
   const session=sessionFrom(req);
   if(!session){send(res,401,{error:'Please log in.'});return;}
   if(u.pathname==='/api/auth/logout'){
@@ -469,6 +486,40 @@ function exportAudit(ws,project,from,to,format){
     if(!(await store.save(state.revision,encodeState(state),previous)))throw requestError(409,'The workspace changed. Refresh and try again.');
     if(status==='failed')throw requestError(502,'Saved to Sent, but delivery failed: '+(err||'the mail relay rejected the message.'));
     send(res,200,stateResponse(state,{sent:true}));return;
+  }
+  // Schedule an outbound email: store the draft in scheduled_sends and enqueue a QStash
+  // delayed message that POSTs to /api/mail/scheduled-send at sendAt.
+  if(u.pathname==='/api/mail/schedule'){
+    requirePost(req);
+    const input=await body(req,200_000);
+    const sendAt=String(input.sendAt||'');
+    if(!sendAt||isNaN(Date.parse(sendAt)))throw requestError(400,'A valid sendAt datetime is required.');
+    if(Date.parse(sendAt)<Date.now()-60_000)throw requestError(400,'sendAt must be in the future.');
+    const draft=input.draft;
+    if(!draft||typeof draft!=='object')throw requestError(400,'Missing draft payload.');
+    const state=await read();
+    const ws=state.workspaces.find(w=>w.id===(input.workspace||state.active));
+    if(!ws)throw requestError(404,'Workspace unavailable.');
+    const id=newScheduleId();
+    const payload=JSON.stringify({from:ws.members[0]?.email||'',to:draft.to||[],cc:draft.cc||[],subject:draft.subject||'',html:draft.bodyHtml||'',text:draft.bodyText||''});
+    await store.recordScheduledSend({id,workspace:ws.id,messageId:null,threadId:null,payload,sendAt:new Date(sendAt).toISOString()});
+    let qstashId=null;
+    try{qstashId=await enqueueQStashDelay(id,sendAt,trackingBaseUrl(req));}
+    catch(error){await store.updateScheduledSend(id,{status:'failed'});throw requestError(502,'Failed to enqueue scheduled send: '+error.message);}
+    if(qstashId)await store.updateScheduledSend(id,{qstashId});
+    send(res,200,{ok:true,id});return;
+  }
+  // Cancel a scheduled send: delete the row and the QStash delayed message.
+  if(u.pathname==='/api/mail/schedule/cancel'){
+    requirePost(req);
+    const input=await body(req,50_000);
+    const id=String(input.id||'').slice(0,64);
+    if(!id)throw requestError(400,'Missing id.');
+    const rec=await store.getScheduledSend(id);
+    if(!rec)throw requestError(404,'Scheduled send not found.');
+    if(rec.qstashId)await cancelQStashDelay(rec.qstashId);
+    await store.deleteScheduledSend(id);
+    send(res,200,{ok:true});return;
   }
   if(u.pathname==='/api/mail/stream'&&req.method==='GET'){
     // Live inbox updates for the Thread view. send() always ends the response, so this

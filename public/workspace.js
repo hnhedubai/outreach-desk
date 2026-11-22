@@ -148,8 +148,8 @@ function threadCompose(ws,ui){
     '<span class="th-sep"></span>'+
     fmt('removeFormat','⌫','','Clear formatting')+'</div>'+
   '<div class="th-editor"><div class="th-edit" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" data-editor>'+sanitizeHtml(d.bodyHtml||'')+'</div></div>'+
-  '<div class="th-compose-foot">'+btn('Save draft','thread-save-draft','subtle')+
-   '<span class="th-send">'+btn(mode==='receive'?'Log reply':'Send','thread-submit','primary')+'</span></div>'+
+   '<div class="th-compose-foot">'+btn('Save draft','thread-save-draft','subtle')+
+    '<span class="th-send">'+btn(mode==='receive'?'Log reply':'Send','thread-submit','primary')+btn('Schedule','thread-schedule','subtle')+'</span></div>'+
   '</div></div>';
 }
 function mailboxCard(mail){
