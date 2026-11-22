@@ -355,18 +355,40 @@ function exportAudit(ws,project,from,to,format){
    return;
   }
   // Public scheduled-send callback: QStash POSTs here at the scheduled deliverAt time.
-  // Loads the stored draft, sends via relay, updates status. No session required.
+  // Verifies QStash signature, loads the stored draft, records it as a sent message,
+  // transmits via relay, updates status. No session required (QStash has no cookie).
   if(u.pathname==='/api/mail/scheduled-send'&&req.method==='POST'){
-    let input;try{input=JSON.parse(await body(req,50_000));}catch{throw requestError(400,'Invalid JSON body.');}
+    // Verify QStash signature: HMAC-SHA256 over the raw body using the current or next signing key.
+    const sig=String(req.headers['upstash-signature']||'');
+    const keys=[process.env.QSTASH_CURRENT_SIGNING_KEY,process.env.QSTASH_NEXT_SIGNING_KEY].filter(Boolean);
+    if(!sig||!keys.length)throw requestError(401,'Missing or unconfigured QStash signature.');
+    let raw='';try{raw=await body(req,200_000,true);}catch{throw requestError(400,'Invalid body.');}
+    let valid=false;
+    for(const key of keys){
+      const expected='sha256='+createHash('hmac-sha256').update(String(key),'utf8').update(raw,'utf8').digest('hex');
+      if(sig===expected){valid=true;break;}
+    }
+    if(!valid)throw requestError(401,'Invalid QStash signature.');
+    const input=await JSON.parse(raw);
     const id=String(input.id||'').slice(0,64);
     if(!id)throw requestError(400,'Missing id.');
     const rec=await store.getScheduledSend(id);
     if(!rec)throw requestError(404,'Scheduled send not found.');
     if(rec.status!=='pending'){send(res,200,{ok:true,alreadySent:rec.status});return;}
     let payload;try{payload=JSON.parse(rec.payload);}catch{await store.updateScheduledSend(id,{status:'failed'});throw requestError(500,'Corrupt payload.');}
+    // Record the message in the workspace state (Sent folder), then transmit via relay.
+    const state=await read();
+    const ws=state.workspaces.find(w=>w.id===rec.workspace);
+    if(!ws)throw requestError(404,'Workspace unavailable.');
+    const result=perform(state,'thread-send',{workspace:ws.id,subject:payload.subject||'',to:payload.to||[],cc:payload.cc||[],bodyHtml:payload.html||'',bodyText:payload.text||''});
+    const message=result.messages?result.messages.at(-1):null;
     let status='sent',err='';
-    try{await sendViaRelay(payload);}catch(error){status='failed';err=error.message||String(error);}
-    await store.updateScheduledSend(id,{status,messageId:payload.messageId||null,threadId:payload.threadId||null});
+    try{await sendViaRelay({from:payload.from,to:payload.to||[],cc:payload.cc||[],subject:payload.subject||'',html:payload.html||'',text:payload.text||'',smtpUser:payload.smtpUser||'',smtpPass:payload.smtpPass||''});}
+    catch(error){status='failed';err=error.message||String(error);}
+    if(message)perform(state,'thread-send-status',{workspace:ws.id,threadId:result.thread,messageId:message.id,status,error:err});
+    const previous=state.revision;state.revision++;
+    await store.save(state.revision,encodeState(state),previous);
+    await store.updateScheduledSend(id,{status,messageId:message?message.id:null,threadId:result.thread||null});
     if(status==='failed')throw requestError(502,'Scheduled send failed: '+err);
     send(res,200,{ok:true,sent:true});return;
   }
