@@ -104,6 +104,7 @@ function render({keepScroll=true,restoreInput}={}){
    document.title=labelOf(r)+' · Vitalise';
    wireMailFrames();
    wireTracking();
+   loadScheduledList();
  }catch(error){
   console.error(error);
   try{notify(renderErrorMessage,true);}catch(notifyError){console.error(notifyError);}
@@ -133,6 +134,21 @@ addEventListener('message',e=>{
   if(d.__mailready===true){if(!f.dataset.filled){f.dataset.filled='1';postMailFrame(f);}return;}
   if(typeof d.__mailheight==='number'){f.style.height=Math.max(60,Math.min(20000,d.__mailheight))+'px';}
 });
+// Scheduled sends list: fetch pending items and render in the sidebar.
+async function loadScheduledList(){
+  const el=document.getElementById('th-scheduled-list');
+  if(!el)return;
+  try{
+    const {items}=await request('/api/mail/scheduled');
+    if(!items||!items.length){el.innerHTML='<div class="th-scheduled-empty">No scheduled sends.</div>';return;}
+    el.innerHTML=items.map(i=>'<div class="th-scheduled-item"><span class="subj">'+e(i.subject||'(no subject)')+'</span><span class="when">'+new Date(i.sendAt).toLocaleString()+'</span>'+btn('Cancel','thread-scheduled-cancel','subtle',{'data-id':i.id})+'</div>').join('');
+  }catch{el.innerHTML='<div class="th-scheduled-empty">Could not load scheduled sends.</div>';}
+}
+async function cancelScheduled(id){
+  if(!confirm('Cancel this scheduled send?'))return;
+  try{await request('/api/mail/schedule/cancel',{id});notify('Scheduled send cancelled.');loadScheduledList();}
+  catch(error){notify(error.message,true);}
+}
 // Delivery-status chip for a sent message. Precedence: Clicked > Read > Delivered >
 // Undelivered. Delivered/Undelivered come from the stored relay outcome (sendStatus); Read/
 // Clicked come from tracking events. Shows the base state instantly, upgrades once events load.
@@ -653,6 +669,8 @@ function applyFormat(cmd,value,editor){
       if(type==='thread-compose'){const d=ui.threadDraft,fresh={mode:'compose',to:[],cc:[],subject:'',bodyHtml:composeTemplateHtml()};if(!d){const snap=loadSnapshot();ui.threadDraft=snap&&snap.mode==='compose'?snap:fresh;}else if(d.mode!=='compose')ui.threadDraft=fresh;ui.threadView='compose';render();return;}
      if(type==='thread-discard'){if(hasContent(ui.threadDraft)&&!confirm('Discard this message? Your text will be lost.'))return;ui.threadDraft=null;clearSnapshot();ui.threadView='inbox';render();return;}
  if(type==='thread-schedule'){openDialog('schedule');return;}
+ if(type==='thread-scheduled-toggle'){loadScheduledList();return;}
+ if(type==='thread-scheduled-cancel'){cancelScheduled(d.id);return;}
     if(type==='thread-cc-toggle'){ui.showCc=!ui.showCc;render();return;}
     if(type==='thread-reply'||type==='thread-reply-all'||type==='thread-forward'){
      const mode=type==='thread-reply'?'reply':type==='thread-reply-all'?'replyAll':'forward';

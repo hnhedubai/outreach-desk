@@ -71,7 +71,8 @@ function threadPage(ws,ui){
    '<div class="th-col"><div class="th-row1"><span class="th-from">'+e(other.name||other.email||'—')+'</span><span class="th-subj">'+e(t.subject)+'</span><span class="th-time">'+e(thTime(t.updatedAt))+'</span></div>'+
    '<div class="th-snip">'+e(threadSnippet(t))+'</div><div class="th-eng">'+tags+'</div></div></div>';};
   return '<div class="th-panes"><div class="th-folders" style="flex-basis:'+fw+'px"><div class="th-compose-row">'+btn('✎ Compose','thread-compose','primary')+'</div>'+
-   folders.map(([k,label])=>'<a class="th-folder '+(folder===k?'active':'')+'" href="#" data-action="thread-folder" data-value="'+k+'">'+label+(count(k)?'<span class="n">'+count(k)+'</span>':'')+'</a>').join('')+'</div>'+
+    folders.map(([k,label])=>'<a class="th-folder '+(folder===k?'active':'')+'" href="#" data-action="thread-folder" data-value="'+k+'">'+label+(count(k)?'<span class="n">'+count(k)+'</span>':'')+'</a>').join('')+
+    '<div class="th-scheduled-section"><div class="th-scheduled-head">'+btn('⏰ Scheduled','thread-scheduled-toggle','subtle')+'</div><div class="th-scheduled-list" id="th-scheduled-list"></div></div>'+'</div>'+
    '<div class="th-resizer" data-resize="folders" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize folders pane"></div>'+
    '<div class="th-list" style="flex-basis:'+lw+'px"><div class="th-list-head"><input class="th-search" type="search" placeholder="Search conversations" aria-label="Search conversations" value="'+e(ui.threadQuery||'')+'" data-input="threadQuery"><span class="count muted">'+rows.length+'</span></div>'+
    (rows.length?rows.map(row).join(''):'<div class="th-empty">'+(query?'No conversations match your search.':'No messages in this folder.')+'</div>')+'</div>'+
