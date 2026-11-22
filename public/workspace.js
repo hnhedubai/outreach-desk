@@ -87,17 +87,17 @@ function threadReader(ws,ui,t,se){
    '<span class="th-msg-who">'+e(who)+'</span>'+
    '<span class="th-msg-mail">'+e(mine?('to '+(recips.join(', ')||'—')):m.from.email)+'</span>'+
    (m.kind&&m.kind!=='message'?'<span class="badge warn">'+e(m.kind)+'</span>':'')+
-   '<span class="th-msg-time">'+e(thTime(m.at))+'</span>'+
-   '<span class="th-msg-actions">'+btn('Reply','thread-reply','subtle',{'data-thread':t.id,'data-message':m.id})+
+    '<span class="th-msg-time">'+e(thTime(m.at))+'</span>'+
+    (mine?'<span class="th-msg-track" data-track="'+e(m.id)+'" data-send="'+e(m.sendStatus||'')+'"></span>':'')+
+    '<span class="th-msg-actions">'+btn('Reply','thread-reply','subtle',{'data-thread':t.id,'data-message':m.id})+
     btn('Reply all','thread-reply-all','subtle',{'data-thread':t.id,'data-message':m.id})+
     btn('Forward','thread-forward','subtle',{'data-thread':t.id,'data-message':m.id})+'</span></div>'+
     (mine||!m.rawHtml
       ?'<div class="th-msg-body">'+sanitizeHtml(m.bodyHtml||'')+'</div>'
       // Inbound renders the sender's EXACT markup in a sandboxed, opaque-origin iframe fed by
       // app.js via postMessage; remote images load, scripts are isolated from the app.
-      :'<iframe class="th-msg-frame" sandbox="allow-scripts" src="/mailview" loading="lazy" data-mailhtml="'+e(m.rawHtml)+'"></iframe>')
-    +(mine?'<div class="th-msg-track" data-track="'+e(m.id)+'" data-send="'+e(m.sendStatus||'')+'"></div>':'')
-    +'</div>';};
+       :'<iframe class="th-msg-frame" sandbox="allow-scripts" src="/mailview" loading="lazy" data-mailhtml="'+e(m.rawHtml)+'"></iframe>')
+     +'</div>';};
  return '<div class="th-reader-head"><h2>'+e(t.subject)+'</h2>'+
   '<div class="th-reader-tools">'+
    btn(t.starred?'★ Starred':'☆ Star','thread-star','subtle',{'data-thread':t.id,'data-value':t.starred?'false':'true'})+
