@@ -532,7 +532,8 @@ dialog.wizard .btn.primary:hover{background:var(--accent-dark)}
 .th-msg-body{padding:12px 14px}
 /* Inbound email rendered verbatim in a sandboxed iframe; sized to content by app.js. */
 .th-msg-frame{display:block;width:100%;min-height:40px;border:0;padding:12px 14px;background:#fff;color-scheme:light}
-.th-msg-track{display:inline-flex;gap:6px;align-items:center;margin-left:8px;vertical-align:middle}
+.th-msg-track{display:inline-flex;gap:6px;align-items:center;margin-left:auto;vertical-align:middle}
+.th-msg-track+.th-msg-time{margin-left:6px}
 .th-status{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;display:inline-flex;align-items:center}
 .th-status.delivered,.th-status.read{color:#0a7d33;background:rgba(10,125,51,.12)}
 .th-status.clicked{color:var(--accent-dark);background:rgba(58,29,74,.12)}

@@ -87,8 +87,8 @@ function threadReader(ws,ui,t,se){
    '<span class="th-msg-who">'+e(who)+'</span>'+
    '<span class="th-msg-mail">'+e(mine?('to '+(recips.join(', ')||'—')):m.from.email)+'</span>'+
    (m.kind&&m.kind!=='message'?'<span class="badge warn">'+e(m.kind)+'</span>':'')+
-    '<span class="th-msg-time">'+e(thTime(m.at))+'</span>'+
     (mine?'<span class="th-msg-track" data-track="'+e(m.id)+'" data-send="'+e(m.sendStatus||'')+'"></span>':'')+
+    '<span class="th-msg-time">'+e(thTime(m.at))+'</span>'+
     '<span class="th-msg-actions">'+btn('Reply','thread-reply','subtle',{'data-thread':t.id,'data-message':m.id})+
     btn('Reply all','thread-reply-all','subtle',{'data-thread':t.id,'data-message':m.id})+
     btn('Forward','thread-forward','subtle',{'data-thread':t.id,'data-message':m.id})+'</span></div>'+
