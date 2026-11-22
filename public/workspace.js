@@ -100,7 +100,8 @@ function threadReader(ws,ui,t,se){
    btn('Archive','thread-move','subtle',{'data-thread':t.id,'data-folder':'archive'})+
    btn('Spam','thread-move','subtle',{'data-thread':t.id,'data-folder':'spam'})+
    btn('Trash','thread-move','subtle',{'data-thread':t.id,'data-folder':'trash'})+
-  '</div></div>'+
+   btn('Fetch New Emails','mail-fetch','subtle')+
+   '</div></div>'+
   (lead?'<div class="th-crm"><b>CRM match:</b><a class="th-tag" href="'+e(go('lead',lead.p.id,lead.l.id,'channels'))+'">'+e(lead.l.name)+'</a><span class="muted small">linked to this lead</span></div>':'')+
   (t.labels&&t.labels.length?'<div class="th-labels">'+t.labels.map(x=>'<span class="badge">'+e(x)+'</span>').join('')+'</div>':'')+
   '<div class="th-reader-body">'+t.messages.map(msg).join('')+'</div>'+
