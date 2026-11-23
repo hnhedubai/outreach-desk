@@ -4,6 +4,7 @@ import {projectPage} from './project.js';
 import {leadPage,newProjectPage,findPage,importPage,leadFields,personFields} from './flow.js';
 import {parseCsv,parseWorkbook} from './spreadsheet.js';
 import {safeHref,htmlToText} from './sanitize.js';
+import {buildTableFromConfig,PRESETS,SAFE_FONTS,BORDER_STYLES} from './composeTable.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#dialog'),toast=document.querySelector('#toast');
 let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mailTracking=false,mail=null,ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
@@ -525,15 +526,25 @@ function restoreEditorSelection(editor){
     sel.removeAllRanges();sel.addRange(savedRange);
   }
 }
+function tableConfigHtml(){
+  const opt=(list,val)=>list.map(x=>'<option value="'+e(x)+'"'+(x===val?' selected':'')+'>'+e(x)+'</option>').join('');
+  return '<div class="ct-cfg">'+
+    '<div class="field-row"><label>Rows<input type="number" name="th-rows" min="1" max="30" value="3"></label>'+
+    '<label>Columns<input type="number" name="th-cols" min="1" max="10" value="3"></label>'+
+    '<label>Preset<select name="th-preset">'+opt(PRESETS,'Grid')+'</select></label></div>'+
+    '<label class="check"><input type="checkbox" name="th-headerRow" checked> Header row</label>'+
+    '<div class="field"><label>Header labels (comma-separated)<input type="text" name="th-headerText" placeholder="Name, Role, Status"></label></div>'+
+    '<div class="field-row"><label>Header background<input type="color" name="th-headerBg" value="#f4f0e7"></label>'+
+    '<label>Header text<input type="color" name="th-headerColor" value="#1c1917"></label></div>'+
+    '<div class="field-row"><label>Border style<select name="th-borderStyle">'+opt(BORDER_STYLES,'solid')+'</select></label>'+
+    '<label>Border colour<input type="color" name="th-borderColor" value="#999999"></label>'+
+    '<label>Font<select name="th-fontFamily">'+opt(SAFE_FONTS,'Calibri')+'</select></label></div>'+
+    '<div class="actions">'+btn('Insert table','table-insert-apply','primary')+'</div>'+
+  '</div>';
+}
 function insertTable(){
-  const rows=3,cols=3;let html='<table><tbody>';
-  for(let r=0;r<rows;r++){
-    html+='<tr>';
-    for(let c=0;c<cols;c++)html+=(r===0?'<th>Header</th>':'<td>&nbsp;</td>');
-    html+='</tr>';
-  }
-  html+='</tbody></table><p><br></p>';
-  document.execCommand('insertHTML',false,html);
+  dialog.innerHTML='<div class="dialog-head"><h2>Insert table</h2>'+btn('Close','close-dialog','subtle')+'</div>'+tableConfigHtml();
+  if(!dialog.open)dialog.showModal();
 }
 function applyFormat(cmd,value,editor){
   editor=editor||app.querySelector('.th-edit');if(!editor)return;
@@ -718,6 +729,15 @@ function applyFormat(cmd,value,editor){
       return;
     }
      if(type==='fmt'){applyFormat(d.cmd,d.value);return;}
+     if(type==='table-insert-apply'){
+       const g=n=>dialog.querySelector('[name="'+n+'"]')?.value;
+       const cfg={rows:Number(g('th-rows'))||3,cols:Number(g('th-cols'))||3,headerRow:dialog.querySelector('[name="th-headerRow"]')?.checked!==false,headerText:g('th-headerText'),preset:g('th-preset'),headerBg:g('th-headerBg'),headerColor:g('th-headerColor'),borderStyle:g('th-borderStyle'),borderColor:g('th-borderColor'),fontFamily:g('th-fontFamily')};
+       const html=buildTableFromConfig(cfg);
+       const editor=app.querySelector('.th-edit');
+       dialog.close();
+       if(editor){restoreEditorSelection(editor);document.execCommand('insertHTML',false,html);if(ui.threadDraft)ui.threadDraft.bodyHtml=editor.innerHTML;queueSnapshot();}
+       return;
+     }
      if(type==='sig-fmt'){const ed=app.querySelector('.sig-edit');if(ed)applyFormat(d.cmd,d.value,ed);return;}
      if(type==='signature-save'){
        const html=app.querySelector('.sig-edit')?.innerHTML||'';

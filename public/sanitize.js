@@ -47,7 +47,11 @@ function httpHostPrivate(value){
 // and only when their value carries none of the risky tokens below (url(), expression(),
 // @import, behavior, protocol schemes, angle brackets). Everything else is dropped.
 const SAFE_STYLE=new Set(['color','background-color','font-family','font-size','font-weight',
-  'font-style','text-decoration','text-align']);
+  'font-style','text-decoration','text-align',
+  // Email-safe table layout the configurable table builder emits inline. Values are still
+  // screened by RISKY_STYLE, so url()/expression()/@import/behavior/protocol are rejected.
+  'border','border-top','border-right','border-bottom','border-left','border-collapse',
+  'width','height','padding','vertical-align']);
 const RISKY_STYLE=/(url\s*\(|expression\s*\(|javascript:|vbscript:|data:|@|<|>|behavior)/i;
 // Cells may carry colspan/rowspan; sanitised to a small positive integer.
 const SPAN_TAGS=new Set(['td','th','table']);
