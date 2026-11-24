@@ -60,6 +60,7 @@ function openSqlite(providedDb,dataDir){
     async updateIcpRunStatus(id,status){db.prepare('UPDATE icp_runs SET status=?,updated_at=? WHERE id=?').run(status,new Date().toISOString(),id);},
     async insertIcpCandidate(c){db.prepare('INSERT OR IGNORE INTO icp_candidates(id,run_id,workspace,project,entity,domain,name,abn,acn,region,dedup_key,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(c.id,c.runId,c.workspace,c.project||'',c.entity||'',c.domain||'',c.name||'',c.abn||'',c.acn||'',c.region||'',c.dedupKey,new Date().toISOString());},
     async listPendingIcpCandidates(runId){return db.prepare('SELECT id,entity,domain,name,abn,acn,region FROM icp_candidates WHERE run_id=? AND id NOT IN (SELECT candidate_id FROM icp_findings)').all(runId);},
+    async recordIcpFinding(f){db.prepare('INSERT INTO icp_findings(candidate_id,confidence,decision,created_at) VALUES (?,?,?,?)').run(f.candidateId,f.confidence||0,f.decision||'PENDING_REVIEW',new Date().toISOString());},
     async recordIcpCost(e){db.prepare('INSERT INTO cost_ledger(run_id,tool,units,credits,committed,ts) VALUES (?,?,?,?,?,?)').run(e.runId||'',e.tool||'',e.units||1,e.credits||0,e.committed?1:0,new Date().toISOString());},
     async icpCreditsSpentToday(){const d=new Date().toISOString().slice(0,10);const r=db.prepare('SELECT COALESCE(SUM(credits),0) AS s FROM cost_ledger WHERE substr(ts,1,10)=?').get(d);return r?r.s:0;},
     async close(){if(ownsDb)db.close();},
@@ -132,6 +133,7 @@ async function openPostgres(url){
     async updateIcpRunStatus(id,status){await run('UPDATE icp_runs SET status=$1,updated_at=$2 WHERE id=$3',[status,new Date().toISOString(),id]);},
     async insertIcpCandidate(c){await run('INSERT INTO icp_candidates(id,run_id,workspace,project,entity,domain,name,abn,acn,region,dedup_key,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (dedup_key) DO NOTHING',[c.id,c.runId,c.workspace,c.project||'',c.entity||'',c.domain||'',c.name||'',c.abn||'',c.acn||'',c.region||'',c.dedupKey,new Date().toISOString()]);},
     async listPendingIcpCandidates(runId){const x=await run('SELECT id,entity,domain,name,abn,acn,region FROM icp_candidates WHERE run_id=$1 AND id NOT IN (SELECT candidate_id FROM icp_findings)',[runId]);return x.rows;},
+    async recordIcpFinding(f){await run('INSERT INTO icp_findings(candidate_id,confidence,decision,created_at) VALUES ($1,$2,$3,$4)',[f.candidateId,f.confidence||0,f.decision||'PENDING_REVIEW',new Date().toISOString()]);},
     async recordIcpCost(e){await run('INSERT INTO cost_ledger(run_id,tool,units,credits,committed,ts) VALUES ($1,$2,$3,$4,$5,$6)',[e.runId||'',e.tool||'',e.units||1,e.credits||0,!!e.committed,new Date().toISOString()]);},
     async icpCreditsSpentToday(){const x=await run("SELECT COALESCE(SUM(credits),0)::int AS s FROM cost_ledger WHERE ts::date = CURRENT_DATE");return x.rows[0]?x.rows[0].s:0;},
     // Bound shutdown so a connection stuck mid-wake cannot hang process exit.
