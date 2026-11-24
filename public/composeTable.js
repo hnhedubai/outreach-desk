@@ -93,6 +93,35 @@ export function setOuterBorder(t, spec = {}) {
   return true;
 }
 
+// ---------- structure (add/remove/move rows & columns; merge/split) ----------
+function rebalanceCols(t) { const base = Math.floor(100 / t.cols); t.colWidths = Array.from({ length: t.cols }, (_, i) => (i === t.cols - 1 ? 100 - base * (t.cols - 1) : base)); }
+function clearSpans(t) { for (const row of t.cells) for (const c of row) { c.colspan = 1; c.rowspan = 1; c.covered = false; } }
+
+export function addRow(t, at = t.rows) { if (t.rows >= MAX_ROWS) return false; t.rows += 1; const i = clampInt(at, 0, t.rows - 1); t.cells.splice(i, 0, Array.from({ length: t.cols }, () => makeCell())); clearSpans(t); return true; }
+export function removeRow(t, at) { if (t.rows <= 1) return false; t.cells.splice(clampInt(at, 0, t.rows - 1), 1); t.rows -= 1; clearSpans(t); return true; }
+export function addCol(t, at = t.cols) { if (t.cols >= MAX_COLS) return false; t.cols += 1; const i = clampInt(at, 0, t.cols - 1); for (const row of t.cells) row.splice(i, 0, makeCell()); rebalanceCols(t); clearSpans(t); return true; }
+export function removeCol(t, at) { if (t.cols <= 1) return false; const i = clampInt(at, 0, t.cols - 1); for (const row of t.cells) row.splice(i, 1); t.cols -= 1; rebalanceCols(t); clearSpans(t); return true; }
+export function moveRow(t, from, to) { from = clampInt(from, 0, t.rows - 1); to = clampInt(to, 0, t.rows - 1); if (from === to) return false; const [row] = t.cells.splice(from, 1); t.cells.splice(to, 0, row); clearSpans(t); return true; }
+export function moveCol(t, from, to) { from = clampInt(from, 0, t.cols - 1); to = clampInt(to, 0, t.cols - 1); if (from === to) return false; for (const row of t.cells) { const [c] = row.splice(from, 1); row.splice(to, 0, c); } const [w] = t.colWidths.splice(from, 1); t.colWidths.splice(to, 0, w); clearSpans(t); return true; }
+
+export function mergeCells(t, r1, c1, r2, c2) {
+  r1 = clampInt(Math.min(r1, r2), 0, t.rows - 1); r2 = clampInt(Math.max(r1, r2), 0, t.rows - 1);
+  c1 = clampInt(Math.min(c1, c2), 0, t.cols - 1); c2 = clampInt(Math.max(c1, c2), 0, t.cols - 1);
+  if (r1 === r2 && c1 === c2) return false;
+  const anchor = t.cells[r1][c1];
+  anchor.colspan = c2 - c1 + 1; anchor.rowspan = r2 - r1 + 1;
+  for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { if (r === r1 && c === c1) continue; t.cells[r][c].covered = true; }
+  return true;
+}
+export function splitCell(t, r, c) {
+  const cell = t.cells[clampInt(r, 0, t.rows - 1)]?.[clampInt(c, 0, t.cols - 1)];
+  if (!cell || (cell.colspan === 1 && cell.rowspan === 1)) return false;
+  const { colspan, rowspan } = cell; cell.colspan = 1; cell.rowspan = 1;
+  for (let rr = r; rr < r + rowspan; rr++) for (let cc = c; cc < c + colspan; cc++) { if (rr === r && cc === c) continue; if (t.cells[rr]?.[cc]) t.cells[rr][cc].covered = false; }
+  return true;
+}
+export function tableToTsv(t) { return t.cells.map((row) => row.map((c) => (c.covered ? '' : String(c.text ?? '').replace(/[\t\n]/g, ' '))).join('\t')).join('\n'); }
+
 function cssBorder(spec) {
   if (!spec || spec.style === 'none' || spec.width <= 0) return 'none';
   return `${spec.width}px ${spec.style} ${spec.color || '#000000'}`;

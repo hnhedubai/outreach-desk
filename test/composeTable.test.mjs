@@ -2,7 +2,7 @@
 // stored-body sanitizer (the bug that previously made the table "un-wireable").
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildTableFromConfig, createTable, buildHtml, setColWidth, setOuterBorder, PRESETS, SAFE_FONTS} from '../public/composeTable.js';
+import {buildTableFromConfig, createTable, buildHtml, setColWidth, setOuterBorder, setCell, addRow, removeRow, addCol, removeCol, moveRow, moveCol, mergeCells, splitCell, tableToTsv, MAX_ROWS, MAX_COLS, PRESETS, SAFE_FONTS} from '../public/composeTable.js';
 import {sanitizeHtml} from '../public/sanitize.js';
 
 test('buildTableFromConfig emits an email-safe inline-styled table', () => {
@@ -60,4 +60,51 @@ test('unknown preset/font fall back to safe defaults', () => {
   assert.ok(PRESETS.includes('Grid') && SAFE_FONTS.includes('Arial'));
   const html = buildTableFromConfig({preset: 'Bogus', fontFamily: 'Evil Font; url(x)'});
   assert.match(html, /font-family:Calibri,sans-serif/); // rejected, defaulted
+});
+
+const rectangular = (t) => t.cells.length === t.rows && t.cells.every((r) => r.length === t.cols);
+
+test('structure ops stay rectangular and respect the caps', () => {
+  const t = createTable(2, 2);
+  addRow(t); assert.equal(t.rows, 3);
+  removeRow(t, 0); assert.equal(t.rows, 2);
+  addCol(t); assert.equal(t.cols, 3);
+  removeCol(t, 0); assert.equal(t.cols, 2);
+  assert.ok(rectangular(t));
+  while (t.rows < MAX_ROWS) addRow(t);
+  assert.equal(addRow(t), false);
+  while (t.cols < MAX_COLS) addCol(t);
+  assert.equal(addCol(t), false);
+  assert.ok(rectangular(t));
+});
+
+test('mergeCells spans + covers; buildHtml emits spans and skips covered cells', () => {
+  const t = createTable(3, 3, { headerRow: true });
+  assert.equal(mergeCells(t, 1, 0, 2, 1), true);
+  assert.equal(t.cells[1][0].colspan, 2);
+  assert.equal(t.cells[1][0].rowspan, 2);
+  assert.equal(t.cells[2][1].covered, true);
+  const html = buildHtml(t);
+  assert.match(html, /colspan="2"/);
+  assert.match(html, /rowspan="2"/);
+  assert.equal(splitCell(t, 1, 0), true);
+  assert.equal(t.cells[2][1].covered, false);
+});
+
+test('moveRow / moveCol reorder without breaking the grid', () => {
+  const t = createTable(3, 3);
+  setCell(t, 0, 0, { text: 'A' }); setCell(t, 1, 0, { text: 'B' });
+  moveRow(t, 0, 2);
+  assert.equal(t.cells[2][0].text, 'A');
+  assert.equal(t.cells[0][0].text, 'B');
+  moveCol(t, 0, 2);
+  assert.ok(rectangular(t));
+});
+
+test('tableToTsv reflects cell text and blanks covered cells', () => {
+  const t = createTable(2, 2);
+  setCell(t, 0, 0, { text: 'x' }); setCell(t, 0, 1, { text: 'y' });
+  setCell(t, 1, 0, { text: 'z' });
+  mergeCells(t, 1, 0, 1, 1);
+  assert.equal(tableToTsv(t), 'x\ty\nz\t');
 });
