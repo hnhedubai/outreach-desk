@@ -31,8 +31,8 @@ test('editorGridHtml renders headers, row numbers, editable cells and merges (co
   setCell(t, 0, 0, {text: 'Name'});
   mergeCells(t, 1, 0, 2, 1);
   const html = editorGridHtml(t);
-  assert.match(html, /class="ct-colhead">A</);
-  assert.match(html, /class="ct-rowhead">1</);
+  assert.match(html, /class="ct-colhead"[^>]*>A</);
+  assert.match(html, /class="ct-rowhead"[^>]*>1</);
   assert.match(html, /data-r="0" data-c="0"[^>]*contenteditable="true"[^>]*>Name</);
   assert.match(html, /colspan="2"/);
   assert.match(html, /rowspan="2"/);
@@ -57,7 +57,6 @@ test('toolbarHtml reflects model state and exposes the design controls', () => {
   assert.match(html, /data-action="table-fill" data-scope="col"/);
   assert.match(html, /data-action="table-colwidth"/);
   assert.match(html, /data-action="table-border-style"/);
-  assert.match(html, /data-action="table-commit">Insert table/);
 });
 
 test('dialogHtml composes toolbar and grid; reducer output is email-safe', () => {
@@ -65,6 +64,7 @@ test('dialogHtml composes toolbar and grid; reducer output is email-safe', () =>
   const dh = dialogHtml(t);
   assert.match(dh, /class="ct-toolbar"/);
   assert.match(dh, /class="ct-grid"/);
+  assert.match(dh, /data-action="table-commit">Insert table/);
   applyAction(t, {type: 'cell', r: 0, c: 0, props: {text: 'Q1', bold: true}});
   const html = buildHtml(t);
   assert.match(html, /border-collapse:collapse/);

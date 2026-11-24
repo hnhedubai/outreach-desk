@@ -5,7 +5,7 @@ import {leadPage,newProjectPage,findPage,importPage,leadFields,personFields} fro
 import {parseCsv,parseWorkbook} from './spreadsheet.js';
 import {safeHref,htmlToText} from './sanitize.js';
 import {createTable} from './composeTable.js';
-import {gridPickerHtml,mountTableEditor} from './composeTableUI.js';
+import {gridPickerHtml,mountTableEditor,mountGridPicker} from './composeTableUI.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#dialog'),toast=document.querySelector('#toast');
 let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mailTracking=false,mail=null,ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
@@ -537,7 +537,8 @@ function openTableEditor(model){
   mountTableEditor(dialog.querySelector('.ct-host'),{model,onInsert:insertTableHtml});
 }
 function insertTable(){
-  dialog.innerHTML='<div class="dialog-head"><h2>Insert table</h2>'+btn('Close','close-dialog','subtle')+'</div>'+gridPickerHtml();
+  dialog.innerHTML='<div class="dialog-head"><h2>Insert table</h2>'+btn('Close','close-dialog','subtle')+'</div><div class="ct-pick-host">'+gridPickerHtml()+'</div>';
+  mountGridPicker(dialog.querySelector('.ct-pick-host'));
   if(!dialog.open)dialog.showModal();
 }
 function applyFormat(cmd,value,editor){
