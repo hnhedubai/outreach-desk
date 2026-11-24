@@ -672,7 +672,9 @@ function applyFormat(cmd,value,editor){
    finally{busy=false;if(button.isConnected){button.disabled=false;button.textContent=original;}}
    return;
   }
- if(type==='enrichment-menu'){openDialog('enrichments');return;}
+  if(type==='enrichment-menu'){openDialog('enrichments');return;}
+  if(type==='icp-tab'){ui.icpTab=d.value;if(d.value==='queue'){try{ui.icpQueue=await request('/api/icp/queue?workspace='+encodeURIComponent(workspace().id));}catch(error){ui.icpQueue={runs:[],findings:[],error:error.message};}}render();return;}
+  if(type==='icp-promote'){try{await request('/api/icp/promote',{candidateId:d.id});await refresh();ui.icpQueue=await request('/api/icp/queue?workspace='+encodeURIComponent(workspace().id));notify('Promoted to a lead.',false);}catch(error){notify(error.message,true);}render();return;}
   const views={'today-channel':'todayChannel','today-pool':'todayPool','analytics-scope':'analyticsScope','analytics-tab':'analyticsSection','apps-filter':'apps','agent-channel':'agentChannel','draft-channel':'draftChannel','new-mode':'newMode','thread-view':'threadView','icp-tab':'icpTab'};
    if(views[type]){ui[views[type]]=d.value;if(type.startsWith('today-'))ui.todayPage=0;if(type==='agent-channel')ui.agentId='';render({keepScroll:type!=='thread-view'});return;}
    if(type==='thread-folder'){ui.threadFolder=d.value;render();return;}

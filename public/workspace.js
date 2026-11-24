@@ -241,10 +241,16 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
      '<label>Confidence threshold (matures over time)<input type="number" name="confidenceThreshold" min="0" max="100" value="'+(c.confidenceThreshold??70)+'"></label>'+
      '<input type="hidden" name="dealTemplates" value="'+e((c.dealTemplates||[]).join(','))+'">'+
      '<input type="hidden" name="liquidModel" value="'+e((c.liquid&&c.liquid.model)||'')+'">','Save ICP config'));
-   const docs=card('Documentation',icpDocsHtml(ui));
-   return header('ICP Research Agent','Configure the autonomous sourcing engine and read how it behaves.')+
-     '<div class="filters">'+btn('Config','icp-tab',tab==='config'?'active':'',{'data-value':'config'})+btn('Docs','icp-tab',tab==='docs'?'active':'',{'data-value':'docs'})+'</div>'+
-     (tab==='docs'?docs:configForm);
+    const docs=card('Documentation',icpDocsHtml(ui));
+    const q=ui.icpQueue||{};
+    const runs=q.runs||[];
+    const findings=q.findings||[];
+    const runsTable=table(['Run','Project','Status','Credits','Updated'],runs.length?runs.map(r=>tr([e(String(r.id).slice(0,8)),e(r.project||''),e(r.status||''),e(String(r.creditsUsed??0)),e(date(r.updatedAt,ws.timezone))])):[blankRow(5,'No runs yet. A run starts when a project is created or its targeting changes (agent enabled).')]);
+    const findTable=table(['Candidate','Domain','Region','Confidence',''],findings.length?findings.map(f=>tr([e(f.name||f.domain||''),e(f.domain||''),e(f.region||''),e(String(f.confidence??'')),btn('Promote to lead','icp-promote','subtle',{'data-id':f.id})])):[blankRow(5,'Nothing awaiting review.')]);
+    const queue=note('Runs are logged automatically. Findings that clear the confidence bar land here for a human to promote — nothing is added to a project without your action.')+card('Runs',runsTable)+card('Pending review',findTable);
+    return header('ICP Research Agent','Configure the autonomous sourcing engine and read how it behaves.')+
+      '<div class="filters">'+btn('Config','icp-tab',tab==='config'?'active':'',{'data-value':'config'})+btn('Queue','icp-tab',tab==='queue'?'active':'',{'data-value':'queue'})+btn('Docs','icp-tab',tab==='docs'?'active':'',{'data-value':'docs'})+'</div>'+
+      (tab==='docs'?docs:tab==='queue'?queue:configForm);
   }
   if(page==='audit')body=header('Audit export','Download outreach and suppression events for a date range. Contact identifiers are hashed.')+
   '<div class="narrow">'+card('New export',form('audit','<div class="field-row">'+field('From','from','',{type:'date'})+field('To','to',day(ws.timezone),{type:'date'})+'</div><label>Project'+select('project',[['All projects',''],...ws.projects.map(p=>[p.name,p.id])],'')+'</label><label>Format'+select('format',[['CSV','csv'],['JSONL','jsonl']],'csv')+'</label>','Download export'))+'</div>';
