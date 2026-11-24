@@ -39,6 +39,51 @@ export function mountGridPicker(host) {
   host.addEventListener('mouseleave', () => { host.querySelectorAll('.ct-pick.on').forEach((b) => b.classList.remove('on')); if (readout) readout.textContent = 'Grid size'; });
 }
 
+// ---------- Outlook-style "Insert Table" dropdown ----------
+// 7×6 hover grid with a size readout, then the menu list, mirroring Outlook's ribbon.
+export function tableMenuHtml() {
+  const rows = [];
+  for (let r = 1; r <= 6; r++) {
+    const cells = [];
+    for (let c = 1; c <= 7; c++) cells.push(`<button type="button" class="ct-mcell" data-action="table-quick-insert" data-rows="${r}" data-cols="${c}"><span></span></button>`);
+    rows.push(`<div class="ct-mrow">${cells.join('')}</div>`);
+  }
+  const item = (action, label, icon) => `<button type="button" class="ct-mitem" data-action="${action}"><span class="ct-micon" aria-hidden="true">${icon}</span><span class="ct-mlabel">${e(label)}</span></button>`;
+  return `<div class="ct-pop" role="menu">` +
+    `<div class="ct-pop-title">Insert Table</div>` +
+    `<div class="ct-pop-size">Select size</div>` +
+    `<div class="ct-pop-grid">${rows.join('')}</div>` +
+    `<div class="ct-pop-sep"></div>` +
+    item('table-insert-dialog', 'Insert Table…', '▦') +
+    item('table-draw', 'Draw Table', '✎') +
+    item('table-from-text', 'Convert Text to Table…', '⇄') +
+    item('table-excel', 'Excel Spreadsheet', '▤') +
+    `<button type="button" class="ct-mitem" data-action="table-quick"><span class="ct-micon" aria-hidden="true">▦</span><span class="ct-mlabel">Quick Tables</span><span class="ct-mchev" aria-hidden="true">▸</span></button>` +
+  `</div>`;
+}
+
+// Quick Tables submenu: preset-styled sample tables (Outlook's Quick Tables concept).
+export function quickTablesHtml() {
+  const q = (preset, label) => `<button type="button" class="ct-mitem" data-action="table-quick-pick" data-preset="${e(preset)}"><span class="ct-micon" aria-hidden="true">▦</span><span class="ct-mlabel">${e(label)}</span></button>`;
+  return `<div class="ct-pop ct-pop-sub" role="menu">` +
+    `<div class="ct-pop-title">Quick Tables</div>` +
+    `<button type="button" class="ct-mitem" data-action="table-menu-back"><span class="ct-mlabel">← Back</span></button>` +
+    `<div class="ct-pop-sep"></div>` +
+    q('Grid', 'Grid') + q('Dark header', 'Dark header') + q('Striped rows', 'Striped rows') + q('Plain', 'Plain') +
+  `</div>`;
+}
+
+// Hover highlight for the dropdown grid (Outlook shows "cols × rows" above the grid).
+export function mountTableMenu(host) {
+  const readout = host.querySelector('.ct-pop-size');
+  const marks = (r, c) => {
+    host.querySelectorAll('.ct-mcell').forEach((b) => b.classList.toggle('on', Number(b.dataset.rows) <= r && Number(b.dataset.cols) <= c));
+    if (readout) readout.textContent = `${c} × ${r}`;
+  };
+  host.addEventListener('mouseover', (ev) => { const b = ev.target.closest('.ct-mcell'); if (b) marks(Number(b.dataset.rows), Number(b.dataset.cols)); });
+  host.addEventListener('mouseleave', () => { host.querySelectorAll('.ct-mcell.on').forEach((b) => b.classList.remove('on')); if (readout) readout.textContent = 'Select size'; });
+}
+
 // ---------- reducer ----------
 export function applyAction(t, a = {}) {
   switch (a.type) {

@@ -145,7 +145,7 @@ function threadCompose(ws,ui){
     '<span class="th-sep"></span>'+
     fmt('insertUnorderedList','•','','Bulleted list')+fmt('insertOrderedList','1.','','Numbered list')+
     fmt('inlineCode','&lt;/&gt;','','Inline code')+
-    fmt('createLink','🔗','','Insert link')+fmt('insertTable','▦','','Insert table')+
+    fmt('createLink','🔗','','Insert link')+'<span class="th-table-wrap"><button type="button" class="btn subtle th-fmt" data-action="table-menu" aria-haspopup="true" title="Insert table">▦ Table</button><span class="th-table-menu" hidden></span></span>'+
     '<span class="th-sep"></span>'+
     fmt('removeFormat','⌫','','Clear formatting')+'</div>'+
   '<div class="th-editor"><div class="th-edit" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" data-editor>'+sanitizeHtml(d.bodyHtml||'')+'</div></div>'+

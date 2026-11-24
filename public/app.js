@@ -4,8 +4,8 @@ import {projectPage} from './project.js';
 import {leadPage,newProjectPage,findPage,importPage,leadFields,personFields} from './flow.js';
 import {parseCsv,parseWorkbook} from './spreadsheet.js';
 import {safeHref,htmlToText} from './sanitize.js';
-import {createTable} from './composeTable.js';
-import {gridPickerHtml,mountTableEditor,mountGridPicker} from './composeTableUI.js';
+import {createTable,buildHtml,setCell} from './composeTable.js';
+import {gridPickerHtml,mountTableEditor,mountGridPicker,tableMenuHtml,quickTablesHtml,mountTableMenu} from './composeTableUI.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#dialog'),toast=document.querySelector('#toast');
 let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mailTracking=false,mail=null,ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
@@ -541,6 +541,27 @@ function insertTable(){
   mountGridPicker(dialog.querySelector('.ct-pick-host'));
   if(!dialog.open)dialog.showModal();
 }
+function closeTableMenu(){
+  document.querySelectorAll('.th-table-menu').forEach(el=>{el.hidden=true;el.innerHTML='';});
+  document.querySelectorAll('[data-action="table-menu"]').forEach(b=>b.setAttribute('aria-expanded','false'));
+}
+function toggleTableMenu(button){
+  const wrap=button.closest('.th-table-wrap'),menu=wrap?.querySelector('.th-table-menu');if(!menu)return;
+  const wasOpen=!menu.hidden;closeTableMenu();if(wasOpen)return;
+  menu.innerHTML=tableMenuHtml();menu.hidden=false;button.setAttribute('aria-expanded','true');
+  mountTableMenu(menu.querySelector('.ct-pop'));
+}
+function convertTextToTable(){
+  const editor=app.querySelector('.th-edit');if(!editor){notify('Open a compose first.',true);return;}
+  const sel=String(window.getSelection?.()||'').trim();
+  const lines=(sel||editor.innerText).split(/\r?\n/).map(l=>l.trim()).filter(Boolean).slice(0,30);
+  if(lines.length<2){notify('Select at least two lines of delimited text (tabs or commas).',true);return;}
+  const grid=lines.map(l=>l.split(/\t|,/).map(c=>c.trim()));
+  let cols=1;for(const r of grid)if(r.length>cols)cols=r.length;
+  const t=createTable(grid.length,cols,{headerRow:true});
+  for(let r=0;r<t.rows;r++)for(let c=0;c<t.cols;c++)setCell(t,r,c,{text:grid[r]?.[c]||''});
+  insertTableHtml(buildHtml(t));
+}
 function applyFormat(cmd,value,editor){
   editor=editor||app.querySelector('.th-edit');if(!editor)return;
   const isCompose=editor.classList.contains('th-edit');
@@ -609,7 +630,8 @@ function applyFormat(cmd,value,editor){
    // Click-outside dismiss: if a dropdown menu is open and the click lands outside
    // the menu and its trigger, close the menu and swallow this click (standard
    // "first click dismisses" behaviour). The trigger and Escape still work as before.
-   if(menu&&!event.target.closest('.dropdown')&&!event.target.closest('[data-action="menu"]')){menu='';render();return;}
+    if(menu&&!event.target.closest('.dropdown')&&!event.target.closest('[data-action="menu"]')){menu='';render();return;}
+    if(!event.target.closest('.th-table-wrap'))closeTableMenu();
    // Internal SPA links now point at real paths. Intercept plain left-clicks on same-origin
   // path links and route them through the History API; leave new-tab (target), download,
   // modifier-clicks and non-path links (mailto:, tel:, external, '#') to the browser.
@@ -724,6 +746,14 @@ function applyFormat(cmd,value,editor){
       return;
     }
      if(type==='fmt'){applyFormat(d.cmd,d.value);return;}
+     if(type==='table-menu'){toggleTableMenu(button);return;}
+     if(type==='table-quick-insert'){closeTableMenu();insertTableHtml(buildHtml(createTable(Number(d.rows),Number(d.cols),{headerRow:true})));return;}
+     if(type==='table-insert-dialog'){closeTableMenu();openTableEditor(createTable(3,3));return;}
+     if(type==='table-from-text'){closeTableMenu();convertTextToTable();return;}
+     if(type==='table-quick'){const m=button.closest('.th-table-menu');if(m)m.innerHTML=quickTablesHtml();return;}
+     if(type==='table-menu-back'){const m=button.closest('.th-table-menu');if(m){m.innerHTML=tableMenuHtml();mountTableMenu(m.querySelector('.ct-pop'));}return;}
+     if(type==='table-quick-pick'){closeTableMenu();insertTableHtml(buildHtml(createTable(3,3,{headerRow:true,preset:d.preset})));return;}
+     if(type==='table-draw'||type==='table-excel'){closeTableMenu();notify('Not available in this build yet.',true);return;}
      if(type==='table-create'||type==='table-create-custom'){
        const rows=type==='table-create'?Number(d.rows):Number(dialog.querySelector('.ct-custom-rows')?.value||3);
        const cols=type==='table-create'?Number(d.cols):Number(dialog.querySelector('.ct-custom-cols')?.value||3);

@@ -1,7 +1,7 @@
 // Locks for the compose table editor builders + reducer (framework-free parts).
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyAction, gridPickerHtml, toolbarHtml, editorGridHtml, dialogHtml} from '../public/composeTableUI.js';
+import {applyAction, gridPickerHtml, toolbarHtml, editorGridHtml, dialogHtml, tableMenuHtml, quickTablesHtml} from '../public/composeTableUI.js';
 import {createTable, setCell, mergeCells, buildHtml, MAX_ROWS, MAX_COLS} from '../public/composeTable.js';
 
 test('gridPickerHtml renders an 8x8 picker and custom inputs within the caps', () => {
@@ -69,4 +69,20 @@ test('dialogHtml composes toolbar and grid; reducer output is email-safe', () =>
   const html = buildHtml(t);
   assert.match(html, /border-collapse:collapse/);
   assert.match(html, /font-weight:bold/);
+});
+
+test('tableMenuHtml renders the Outlook-style grid + menu', () => {
+  const html = tableMenuHtml();
+  assert.match(html, /class="ct-pop-title">Insert Table</);
+  assert.equal((html.match(/data-action="table-quick-insert"/g) || []).length, 42); // 7 x 6
+  for (const a of ['table-insert-dialog', 'table-draw', 'table-from-text', 'table-excel', 'table-quick']) {
+    assert.ok(html.includes(`data-action="${a}"`), 'missing ' + a);
+  }
+});
+
+test('quickTablesHtml lists the presets and a back action', () => {
+  const html = quickTablesHtml();
+  assert.equal((html.match(/data-action="table-quick-pick"/g) || []).length, 4);
+  assert.match(html, /data-action="table-menu-back"/);
+  for (const p of ['Grid', 'Dark header', 'Striped rows', 'Plain']) assert.ok(html.includes(`data-preset="${p}"`), 'missing ' + p);
 });
