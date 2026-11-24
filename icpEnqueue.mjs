@@ -20,3 +20,15 @@ export function planEnqueue({ type, workspace, project } = {}) {
     config: workspace.icpConfig,
   };
 }
+
+// Map an ICP candidate to the lead-add input the model expects. A promoted finding becomes a real
+// lead carrying the identity facts we gathered; nothing is invented beyond what the candidate has.
+export function promotePayload(candidate = {}) {
+  return {
+    workspace: candidate.workspace,
+    project: candidate.project,
+    name: candidate.name || candidate.domain || '',
+    domain: candidate.domain || '',
+    country: candidate.region || '',
+  };
+}

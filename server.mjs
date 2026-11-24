@@ -16,7 +16,7 @@ import {sendConfigured,sendViaRelay} from './mail-send.mjs';
 import {newTrackingToken,trackingBaseUrl,trackingPixel,wrapLinks,wrapTextLinks,safeRedirectTarget,clientIp,lookupLocation} from './tracking.mjs';
 import {newScheduleId,enqueueQStashDelay,cancelQStashDelay} from './schedule.mjs';
 import {verifyQStashSignature,runWorkerTick,publishTick} from './icpPump.mjs';
-import {planEnqueue} from './icpEnqueue.mjs';
+import {planEnqueue,promotePayload} from './icpEnqueue.mjs';
 import {evaluate} from './icpEvaluate.mjs';
 import {createInvoker} from './icpInvoke.mjs';
 import {createGovernor} from './icpTools.mjs';
@@ -690,6 +690,32 @@ function exportAudit(ws,project,from,to,format){
       }catch{}
     }
     send(res,200,stateResponse(state,result));return;
+  }
+  // ICP admin queue: list runs + pending-review findings for a workspace.
+  if(u.pathname==='/api/icp/queue'&&req.method==='GET'){
+    const state=await load();
+    const ws=state.workspaces.find(w=>w.id===String(u.searchParams.get('workspace')||''))||state.workspaces[0];
+    if(!ws){send(res,200,{runs:[],findings:[]});return;}
+    send(res,200,{runs:await store.listIcpRuns(ws.id),findings:await store.listPendingReviewFindings(ws.id)});return;
+  }
+  // Promote a pending-review ICP finding into a real lead. Domain-duplicate and lead-cap guards
+  // live in lead-add and surface as normal errors; a rejected promote leaves the finding queued.
+  if(u.pathname==='/api/icp/promote'&&req.method==='POST'){
+    requirePost(req);
+    const input=await body(req,50_000);
+    const cand=await store.getIcpCandidate(String(input.candidateId||'').slice(0,64));
+    if(!cand)throw requestError(404,'Candidate not found.');
+    let saved=false;
+    for(let attempt=0;attempt<4&&!saved;attempt++){
+      const state=await load();
+      perform(state,'lead-add',promotePayload(cand));
+      reconcileAssignments(state);
+      const previous=state.revision;state.revision++;
+      saved=await store.save(state.revision,encodeState(state),previous);
+      if(!saved&&attempt===3)throw requestError(409,'Concurrent write conflict. Please retry.');
+    }
+    await store.markIcpFindingPromoted(cand.id);
+    send(res,200,{ok:true});return;
   }
   if(u.pathname==='/api/search'){
     requirePost(req);

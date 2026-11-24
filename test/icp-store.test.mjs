@@ -29,6 +29,19 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
     await store.recordIcpCost({ runId: 'run1', tool: 'Jev', units: 1, credits: 1, committed: true });
     assert.equal(await store.icpCreditsSpentToday(), 3);
 
+    // Queue reads + promotion lifecycle.
+    await store.recordIcpFinding({ candidateId: 'c1', confidence: 80, decision: 'PENDING_REVIEW' });
+    const pend = await store.listPendingReviewFindings('ws1');
+    assert.equal(pend.length, 1);
+    assert.equal(pend[0].id, 'c1');
+    assert.equal(pend[0].confidence, 80);
+    assert.equal(pend[0].domain, 'a.com');
+    const cand = await store.getIcpCandidate('c1');
+    assert.equal(cand.domain, 'a.com');
+    assert.ok((await store.listIcpRuns('ws1')).some(r => r.id === 'run1'));
+    await store.markIcpFindingPromoted('c1');
+    assert.equal((await store.listPendingReviewFindings('ws1')).length, 0, 'promoted findings leave the queue');
+
     await store.updateIcpRunStatus('run1', 'done');
     assert.equal((await store.getIcpRun('run1')).status, 'done');
     await store.close();

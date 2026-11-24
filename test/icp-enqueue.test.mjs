@@ -1,7 +1,7 @@
 // Step 3c locks: enqueue-on-registration decision logic.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {planEnqueue} from '../icpEnqueue.mjs';
+import {planEnqueue, promotePayload} from '../icpEnqueue.mjs';
 import {criteriaHash} from '../icp.mjs';
 
 const ws = (enabled) => ({ id: 'ws1', icpConfig: { enabled, maxCreditsPerDay: 50 } });
@@ -29,4 +29,11 @@ test('planEnqueue starts a run when enabled, keyed by the targeting fingerprint'
 test('planEnqueue requires both workspace and project', () => {
   assert.equal(planEnqueue({ type: 'targeting', workspace: ws(true), project: undefined }), null);
   assert.equal(planEnqueue({ type: 'targeting', workspace: undefined, project: proj({}) }), null);
+});
+
+test('promotePayload maps a candidate to lead-add input without inventing fields', () => {
+  const p = promotePayload({ workspace: 'ws1', project: 'p1', name: 'A Co', domain: 'a.com', region: 'AU', abn: '51824753556' });
+  assert.deepEqual(p, { workspace: 'ws1', project: 'p1', name: 'A Co', domain: 'a.com', country: 'AU' });
+  // Falls back to domain for name when the company name is missing.
+  assert.equal(promotePayload({ domain: 'b.com' }).name, 'b.com');
 });
