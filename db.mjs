@@ -26,7 +26,7 @@ const ICP_PG_SCHEMA=' CREATE TABLE IF NOT EXISTS icp_runs(id text PRIMARY KEY, w
 function openSqlite(providedDb,dataDir){
  const ownsDb=!providedDb;
  const db=providedDb||new DatabaseSync(join(dataDir,'outreach.sqlite'));
-  db.exec(SQLITE_SCHEMA + ICP_SQLITE_SCHEMA);
+   db.exec(SQLITE_SCHEMA + ';' + ICP_SQLITE_SCHEMA);
   const get=db.prepare('SELECT revision,document FROM workspace_state WHERE id=1');
   const ins=db.prepare('INSERT OR IGNORE INTO workspace_state VALUES (1,0,?)');
   const upd=db.prepare('UPDATE workspace_state SET revision=?,document=? WHERE id=1 AND revision=?');
@@ -54,8 +54,15 @@ function openSqlite(providedDb,dataDir){
    async getScheduledSend(id){const r=getSched.get(id);return r?{id:r.id,workspace:r.workspace,messageId:r.message_id,threadId:r.thread_id,payload:r.payload,sendAt:r.send_at,status:r.status,qstashId:r.qstash_id,createdAt:r.created_at,updatedAt:r.updated_at}:null;},
    async updateScheduledSend(id,f){updSched.run(f.status,f.messageId||null,f.threadId||null,f.qstashId||null,new Date().toISOString(),id);},
    async listScheduledSends(workspace){return listSched.all(workspace).map(r=>({id:r.id,workspace:r.workspace,sendAt:r.send_at,status:r.status}));},
-   async deleteScheduledSend(id){delSched.run(id);},
-   async close(){if(ownsDb)db.close();},
+    async deleteScheduledSend(id){delSched.run(id);},
+    async createIcpRun(r){db.prepare('INSERT INTO icp_runs(id,workspace,project,criteria_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').run(r.id,r.workspace,r.project||'',r.criteriaHash,'running',new Date().toISOString(),new Date().toISOString());},
+    async getIcpRun(id){const x=db.prepare('SELECT id,workspace,project,criteria_hash,status,credits_used FROM icp_runs WHERE id=?').get(id);return x?{id:x.id,workspace:x.workspace,project:x.project,criteriaHash:x.criteria_hash,status:x.status,creditsUsed:x.credits_used}:null;},
+    async updateIcpRunStatus(id,status){db.prepare('UPDATE icp_runs SET status=?,updated_at=? WHERE id=?').run(status,new Date().toISOString(),id);},
+    async insertIcpCandidate(c){db.prepare('INSERT OR IGNORE INTO icp_candidates(id,run_id,workspace,project,entity,domain,name,abn,acn,region,dedup_key,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(c.id,c.runId,c.workspace,c.project||'',c.entity||'',c.domain||'',c.name||'',c.abn||'',c.acn||'',c.region||'',c.dedupKey,new Date().toISOString());},
+    async listPendingIcpCandidates(runId){return db.prepare('SELECT id,entity,domain,name,abn,acn,region FROM icp_candidates WHERE run_id=? AND id NOT IN (SELECT candidate_id FROM icp_findings)').all(runId);},
+    async recordIcpCost(e){db.prepare('INSERT INTO cost_ledger(run_id,tool,units,credits,committed,ts) VALUES (?,?,?,?,?,?)').run(e.runId||'',e.tool||'',e.units||1,e.credits||0,e.committed?1:0,new Date().toISOString());},
+    async icpCreditsSpentToday(){const d=new Date().toISOString().slice(0,10);const r=db.prepare('SELECT COALESCE(SUM(credits),0) AS s FROM cost_ledger WHERE substr(ts,1,10)=?').get(d);return r?r.s:0;},
+    async close(){if(ownsDb)db.close();},
   };
 }
 
@@ -104,7 +111,7 @@ async function openPostgres(url){
  });
  // Every pool call is retried on transient faults and classified on final failure.
  const run=(sql,params)=>withRetry(()=>pool.query(sql,params)).catch(classifyDbError);
-  await run(PG_SCHEMA + ICP_PG_SCHEMA);
+   await run(PG_SCHEMA + ';' + ICP_PG_SCHEMA);
  return {
   backend:'postgres',
   async getState(){const r=await run('SELECT revision,document FROM workspace_state WHERE id=1');return r.rows[0]?{revision:r.rows[0].revision,document:r.rows[0].document}:null;},
@@ -119,8 +126,15 @@ async function openPostgres(url){
    async getScheduledSend(id){const r=await run('SELECT id,workspace,message_id,thread_id,payload,send_at,status,qstash_id,created_at,updated_at FROM scheduled_sends WHERE id=$1',[id]);return r.rows[0]?{id:r.rows[0].id,workspace:r.rows[0].workspace,messageId:r.rows[0].message_id,threadId:r.rows[0].thread_id,payload:r.rows[0].payload,sendAt:r.rows[0].send_at,status:r.rows[0].status,qstashId:r.rows[0].qstash_id,createdAt:r.rows[0].created_at,updatedAt:r.rows[0].updated_at}:null;},
    async updateScheduledSend(id,f){await run('UPDATE scheduled_sends SET status=COALESCE($1,status),message_id=COALESCE($2,message_id),thread_id=COALESCE($3,thread_id),qstash_id=COALESCE($4,qstash_id),updated_at=$5 WHERE id=$6',[f.status||null,f.messageId||null,f.threadId||null,f.qstashId||null,new Date().toISOString(),id]);},
    async listScheduledSends(workspace){const r=await run('SELECT id,workspace,send_at,status FROM scheduled_sends WHERE workspace=$1 AND status=\'pending\' ORDER BY send_at',[workspace]);return r.rows.map(x=>({id:x.id,workspace:x.workspace,sendAt:x.send_at,status:x.status}));},
-   async deleteScheduledSend(id){await run('DELETE FROM scheduled_sends WHERE id=$1',[id]);},
-   // Bound shutdown so a connection stuck mid-wake cannot hang process exit.
+    async deleteScheduledSend(id){await run('DELETE FROM scheduled_sends WHERE id=$1',[id]);},
+    async createIcpRun(r){await run('INSERT INTO icp_runs(id,workspace,project,criteria_hash,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',[r.id,r.workspace,r.project||'',r.criteriaHash,'running',new Date().toISOString(),new Date().toISOString()]);},
+    async getIcpRun(id){const x=await run('SELECT id,workspace,project,criteria_hash,status,credits_used FROM icp_runs WHERE id=$1',[id]);const y=x.rows[0];return y?{id:y.id,workspace:y.workspace,project:y.project,criteriaHash:y.criteria_hash,status:y.status,creditsUsed:y.credits_used}:null;},
+    async updateIcpRunStatus(id,status){await run('UPDATE icp_runs SET status=$1,updated_at=$2 WHERE id=$3',[status,new Date().toISOString(),id]);},
+    async insertIcpCandidate(c){await run('INSERT INTO icp_candidates(id,run_id,workspace,project,entity,domain,name,abn,acn,region,dedup_key,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (dedup_key) DO NOTHING',[c.id,c.runId,c.workspace,c.project||'',c.entity||'',c.domain||'',c.name||'',c.abn||'',c.acn||'',c.region||'',c.dedupKey,new Date().toISOString()]);},
+    async listPendingIcpCandidates(runId){const x=await run('SELECT id,entity,domain,name,abn,acn,region FROM icp_candidates WHERE run_id=$1 AND id NOT IN (SELECT candidate_id FROM icp_findings)',[runId]);return x.rows;},
+    async recordIcpCost(e){await run('INSERT INTO cost_ledger(run_id,tool,units,credits,committed,ts) VALUES ($1,$2,$3,$4,$5,$6)',[e.runId||'',e.tool||'',e.units||1,e.credits||0,!!e.committed,new Date().toISOString()]);},
+    async icpCreditsSpentToday(){const x=await run("SELECT COALESCE(SUM(credits),0)::int AS s FROM cost_ledger WHERE ts::date = CURRENT_DATE");return x.rows[0]?x.rows[0].s:0;},
+    // Bound shutdown so a connection stuck mid-wake cannot hang process exit.
   async close(){await Promise.race([pool.end(),sleep(10_000)]);},
  };
 }
