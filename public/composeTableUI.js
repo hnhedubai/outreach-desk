@@ -179,16 +179,64 @@ export function editorGridHtml(t, sel = null) {
   return `<div class="ct-grid-wrap"><table class="ct-grid"><tbody>${head}${body.join('')}</tbody></table></div>`;
 }
 
-export function dialogHtml(t, sel = null) {
-  return `<div class="ct-editor">${toolbarHtml(t)}${editorGridHtml(t, sel)}<div class="ct-actions"><button type="button" class="btn primary" data-action="table-commit">Insert table</button></div></div>`;
+export function tabsHtml(active) {
+  const tab = (id, label) => `<button type="button" class="ct-tab${active === id ? ' active' : ''}" data-action="tab" data-tab="${id}" role="tab" aria-selected="${active === id}">${e(label)}</button>`;
+  return `<div class="ct-tabs" role="tablist">${tab('style', 'Style')}${tab('cells', 'Cells')}${tab('borders', 'Borders')}${tab('structure', 'Structure')}</div>`;
+}
+
+export function tabPanelHtml(t, tab = 'style') {
+  const s = t.settings;
+  const toggle = (label, key, on) => `<label class="ct-check"><input type="checkbox" data-action="table-toggle" data-key="${key}"${on ? ' checked' : ''}><span>${e(label)}</span></label>`;
+  const swatch = (label, action, key, val) => `<label class="ct-color"><span>${e(label)}</span><input type="color" data-action="${action}"${key ? ` data-key="${key}"` : ''} value="${e(val)}"></label>`;
+  const b = (label, action, extra = '') => `<button type="button" class="btn" data-action="${action}"${extra}>${e(label)}</button>`;
+  if (tab === 'cells') {
+    return `<div class="ct-panel">` +
+      `<label class="ct-field">Align<select data-action="table-align">${opt(ALIGNMENTS, 'left')}</select></label>` +
+      `<div class="ct-group">${swatch('Text', 'table-color', 'color', '#000000')}${swatch('Fill', 'table-color', 'bg', '#ffffff')}</div>` +
+      `<div class="ct-group">${b('Bold', 'table-format', ' data-key="bold"')}${b('Italic', 'table-format', ' data-key="italic"')}</div>` +
+      `<div class="ct-divider"></div>` +
+      `<div class="ct-group">${swatch('Fill colour', 'table-linecolor', null, '#ffffff')}${b('Fill row', 'table-fill', ' data-scope="row"')}${b('Fill column', 'table-fill', ' data-scope="col"')}</div>` +
+      `<label class="ct-field">Column width %<input type="number" class="ct-colwidth" data-action="table-colwidth" min="1" max="100" value="25"></label>` +
+    `</div>`;
+  }
+  if (tab === 'borders') {
+    return `<div class="ct-panel">` +
+      `<label class="ct-field">Style<select data-action="table-border-style">${opt(BORDER_STYLES, s.border.outer.style)}</select></label>` +
+      `<label class="ct-field">Width<input type="number" class="ct-border-width" data-action="table-border-width" min="0" max="12" value="${s.border.outer.width}"></label>` +
+      `<label class="ct-field">Colour<input type="color" class="ct-border-color" data-action="table-border-color" value="${s.border.outer.color || '#999999'}"></label>` +
+    `</div>`;
+  }
+  if (tab === 'structure') {
+    return `<div class="ct-panel">` +
+      `<div class="ct-group">${b('Merge', 'table-merge')}${b('Split', 'table-split')}</div>` +
+      `<div class="ct-divider"></div>` +
+      `<div class="ct-group">${b('+ Row', 'table-add', ' data-what="row"')}${b('− Row', 'table-remove', ' data-what="row"')}${b('+ Col', 'table-add', ' data-what="col"')}${b('− Col', 'table-remove', ' data-what="col"')}</div>` +
+      `<div class="ct-group">${b('↑', 'table-move', ' data-what="row-up"')}${b('↓', 'table-move', ' data-what="row-down"')}${b('←', 'table-move', ' data-what="col-left"')}${b('→', 'table-move', ' data-what="col-right"')}</div>` +
+    `</div>`;
+  }
+  // style
+  return `<div class="ct-panel">` +
+    `<label class="ct-field">Preset<select data-action="table-preset">${opt(PRESETS, s.preset)}</select></label>` +
+    `<label class="ct-field">Font<select data-action="table-font-family">${opt(SAFE_FONTS, s.font.family)}</select></label>` +
+    `<label class="ct-field">Size<select data-action="table-font-size">${opt([11, 12, 13, 14, 15, 16, 17, 18, 19, 20], s.font.size)}</select></label>` +
+    `<div class="ct-divider"></div>` +
+    `<div class="ct-group ct-group-col">${toggle('Header row', 'headerRow', t.headerRow)}${toggle('Header column', 'headerCol', t.headerCol)}${toggle('Totals row', 'totalsRow', t.totalsRow)}</div>` +
+  `</div>`;
+}
+
+export function dialogHtml(t, sel = null, tab = 'style') {
+  return `<div class="ct-editor2">` +
+    `<div class="ct-editor-grid">${editorGridHtml(t, sel)}</div>` +
+    `<div class="ct-editor-side">${tabsHtml(tab)}${tabPanelHtml(t, tab)}<div class="ct-actions"><button type="button" class="btn primary" data-action="table-commit">Insert table</button></div></div>` +
+  `</div>`;
 }
 
 // ---------- live dialog wiring (browser only; not unit-tested) ----------
 export function mountTableEditor(host, { model, onInsert } = {}) {
   if (!model) model = createTable(3, 3);
-  const state = { model, sel: { r1: 0, c1: 0, r2: 0, c2: 0 } };
+  const state = { model, tab: 'style', sel: { r1: 0, c1: 0, r2: 0, c2: 0 } };
   const clampSel = () => { const s = state.sel; s.r1 = Math.min(s.r1, state.model.rows - 1); s.c1 = Math.min(s.c1, state.model.cols - 1); s.r2 = Math.min(s.r2, state.model.rows - 1); s.c2 = Math.min(s.c2, state.model.cols - 1); };
-  const paint = () => { clampSel(); host.innerHTML = dialogHtml(state.model, state.sel); };
+  const paint = () => { clampSel(); host.innerHTML = dialogHtml(state.model, state.sel, state.tab); };
   paint();
   const sel = () => state.sel;
 
@@ -204,6 +252,7 @@ export function mountTableEditor(host, { model, onInsert } = {}) {
     if (!b) return;
     const a = b.dataset, s = sel();
     switch (a.action) {
+      case 'tab': state.tab = a.tab; paint(); break;
       case 'table-toggle': applyAction(state.model, { type: a.key }); paint(); break;
       case 'table-format': { const cell = state.model.cells[s.r1]?.[s.c1]; if (cell) { applyAction(state.model, { type: 'cell', r: s.r1, c: s.c1, props: { [a.key]: !cell[a.key] } }); paint(); } break; }
       case 'table-merge': applyAction(state.model, { type: 'merge', ...s }); paint(); break;

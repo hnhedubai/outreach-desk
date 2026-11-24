@@ -62,7 +62,8 @@ test('toolbarHtml reflects model state and exposes the design controls', () => {
 test('dialogHtml composes toolbar and grid; reducer output is email-safe', () => {
   const t = createTable(2, 2, {headerRow: true});
   const dh = dialogHtml(t);
-  assert.match(dh, /class="ct-toolbar"/);
+  assert.match(dh, /class="ct-editor2"/);
+  assert.match(dh, /class="ct-tabs"/);
   assert.match(dh, /class="ct-grid"/);
   assert.match(dh, /data-action="table-commit">Insert table/);
   applyAction(t, {type: 'cell', r: 0, c: 0, props: {text: 'Q1', bold: true}});
