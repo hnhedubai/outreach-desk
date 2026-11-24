@@ -539,6 +539,7 @@ function openTableEditor(model,targetEl){
     if(targetEl&&targetEl.isConnected){const wrap=document.createElement('div');wrap.innerHTML=html;const fresh=wrap.querySelector('table');if(fresh)targetEl.replaceWith(fresh);if(ui.threadDraft){const ed=app.querySelector('.th-edit');if(ed)ui.threadDraft.bodyHtml=ed.innerHTML;queueSnapshot();}dialog.close();}
     else insertTableHtml(html);
   }});
+  if(!dialog.open)dialog.showModal();
 }
 function insertTable(){
   dialog.innerHTML='<div class="dialog-head"><h2>Insert table</h2>'+btn('Close','close-dialog','subtle')+'</div><div class="ct-pick-host">'+gridPickerHtml()+'</div>';
