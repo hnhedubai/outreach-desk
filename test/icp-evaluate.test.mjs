@@ -24,12 +24,12 @@ test('parseLiquid reads a chat verdict, passes a structured one, abstains on emp
 
 test('evaluate spends through the governor, collects evidence, and defers a fitting candidate', async () => {
   const invoke = async (name) => (name === 'Liquid' ? { choices: [{ message: { content: 'verdict: fit' } }] } : { url: 'https://x/' + name, claim: 'c' });
-  const ev = [], votes = []; let finding = null;
+  const ev = [], votes = [], costs = []; let finding = null;
   const res = await evaluate({ id: 'c1', region: 'AU', abn: '51824753556', name: 'A Co', domain: 'a.com' }, {
-    config: { a: 70, confidenceThreshold: 70, perSourceCaps: {} },
+    runId: 'run1', config: { a: 70, confidenceThreshold: 70, perSourceCaps: {} },
     invoke, governor: createGovernor(), spentToday: 0, sourceUses: {},
     computeJev: () => 90,
-    recordEvidence: (e) => ev.push(e), recordVote: (v) => votes.push(v), recordFinding: (f) => { finding = f; },
+    recordEvidence: (e) => ev.push(e), recordVote: (v) => votes.push(v), recordFinding: (f) => { finding = f; }, recordCost: (c) => costs.push(c),
   });
   assert.equal(res.decision, 'PENDING_REVIEW');
   assert.equal(res.usedSources.length, 4); // Exa + ABR + ASIC + SAILIS (AU routing)
@@ -37,6 +37,22 @@ test('evaluate spends through the governor, collects evidence, and defers a fitt
   assert.deepEqual(votes.map(v => v.voter).sort(), ['jev', 'liquid', 'rule']);
   assert.equal(finding.decision, 'PENDING_REVIEW');
   assert.equal(res.spent, 7); // Exa2 + ABR1 + ASIC1 + SAILIS2 + Liquid1
+  // Every committed call is persisted to the ledger so the daily cap holds across ticks.
+  assert.equal(costs.length, 5);
+  assert.equal(costs.reduce((a, c) => a + c.credits, 0), 7);
+  assert.ok(costs.every(c => c.runId === 'run1' && c.committed === true));
+});
+
+test('evaluate skips a candidate that already has a finding (no re-spend on retry)', async () => {
+  let spent = 0;
+  const res = await evaluate({ id: 'cX' }, {
+    invoke: async () => { spent++; return {}; }, governor: createGovernor(), spentToday: 3,
+    hasFinding: async () => true, recordEvidence: () => { throw new Error('should not run'); },
+  });
+  assert.equal(res.skipped, true);
+  assert.equal(res.decision, 'Already-processed');
+  assert.equal(res.spent, 3); // untouched
+  assert.equal(spent, 0); // no tool invoked
 });
 
 test('evaluate refunds everything when sources are unconfigured (no spend, no fabrication)', async () => {

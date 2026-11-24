@@ -6,8 +6,9 @@
 
 const json = async (res) => { if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status)); return res.json(); };
 
-export function createInvoker({ fetchFn = fetch, env = process.env } = {}) {
-  async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
+export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
+  // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
+  async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
   return async function invoke(name, input = {}) {
     switch (name) {
       case 'Jev': return input; // scored in-process by the ensemble

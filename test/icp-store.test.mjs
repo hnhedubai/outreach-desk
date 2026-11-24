@@ -15,7 +15,7 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
     assert.equal(store.backend, 'sqlite');
     await store.createIcpRun({ id: 'run1', workspace: 'ws1', project: 'p1', criteriaHash: 'h1' });
     const run = await store.getIcpRun('run1');
-    assert.equal(run.status, 'running');
+    assert.equal(run.status, 'queued');
     assert.equal(run.criteriaHash, 'h1');
 
     await store.insertIcpCandidate({ id: 'c1', runId: 'run1', workspace: 'ws1', domain: 'a.com', name: 'A', dedupKey: 'a.com|A' });
@@ -39,6 +39,8 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
     const cand = await store.getIcpCandidate('c1');
     assert.equal(cand.domain, 'a.com');
     assert.ok((await store.listIcpRuns('ws1')).some(r => r.id === 'run1'));
+    assert.equal((await store.getActiveIcpRun('ws1', 'p1', 'h1'))?.id, 'run1', 'a queued run is active → enqueue dedups');
+    assert.equal((await store.getIcpFinding('c1'))?.decision, 'PENDING_REVIEW');
     await store.markIcpFindingPromoted('c1');
     assert.equal((await store.listPendingReviewFindings('ws1')).length, 0, 'promoted findings leave the queue');
 

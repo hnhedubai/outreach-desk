@@ -35,11 +35,16 @@ export function parseLiquid(data) {
 }
 
 export async function evaluate(candidate, {
-  config = {}, invoke, governor, spentToday = 0,
+  runId = '', config = {}, invoke, governor, spentToday = 0,
   sourceUses = {}, perSourceCaps = config.perSourceCaps || {},
-  computeJev, buildLiquidMessages,
-  recordEvidence = async () => {}, recordVote = async () => {}, recordFinding = async () => {},
+  computeJev, buildLiquidMessages, hasFinding,
+  recordEvidence = async () => {}, recordVote = async () => {}, recordFinding = async () => {}, recordCost = async () => {},
 } = {}) {
+  // Crash-safe: a prior tick may have recorded evidence but failed before the finding, leaving the
+  // candidate pending. Skip it so we never re-spend credits on an already-judged candidate.
+  if (candidate && candidate.id && hasFinding && await hasFinding(candidate.id)) {
+    return { candidateId: candidate.id, decision: 'Already-processed', score: 0, spent: spentToday, skipped: true };
+  }
   const evidence = [];
   let spent = Number(spentToday) || 0;
   const usedSources = [];
@@ -48,6 +53,7 @@ export async function evaluate(candidate, {
     if (!res.ok) continue; // cap / budget / not-configured → no spend, no fabricated evidence
     spent += res.credits;
     sourceUses[tool] = (sourceUses[tool] || 0) + 1;
+    await recordCost({ runId, tool, units: 1, credits: res.credits, committed: true }); // persist → daily cap is enforced across ticks
     const grade = gradeFor(tool, res.data);
     evidence.push({ tool, grade });
     usedSources.push(tool);
@@ -56,7 +62,7 @@ export async function evaluate(candidate, {
   const jevScore = computeJev ? await computeJev(candidate, config) : null;
   let liquidPayload = null;
   const liq = await callTool('Liquid', { messages: buildLiquidMessages ? buildLiquidMessages(candidate, config) : [] }, { invoke, governor, spentToday: spent, perSourceCaps, sourceUses });
-  if (liq.ok) { spent += liq.credits; liquidPayload = parseLiquid(liq.data); }
+  if (liq.ok) { spent += liq.credits; await recordCost({ runId, tool: 'Liquid', units: 1, credits: liq.credits, committed: true }); liquidPayload = parseLiquid(liq.data); }
   const result = ensemble({ candidate, config, jevScore, liquidPayload, evidence });
   for (const [voter, verdict] of Object.entries(result.votes)) {
     if (verdict) await recordVote({ candidateId: candidate.id, voter, verdict, model: voter === 'liquid' ? (config.liquid?.model || LIQUID_MODEL) : '' });

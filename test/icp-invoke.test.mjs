@@ -13,6 +13,7 @@ test('Exa posts the query with the API key when configured', async () => {
   assert.deepEqual(data, { hits: 1 });
   assert.equal(seen[0], 'https://api.exa.ai/search');
   assert.equal(seen[1].headers['x-api-key'], 'k');
+  assert.ok(seen[1].signal, 'every provider call carries an abort timeout');
 });
 
 test('unconfigured sources throw not-configured so the credit is refunded (never spend/fabricate)', async () => {

@@ -456,10 +456,11 @@ function exportAudit(ws,project,from,to,format){
     const out=await runWorkerTick({
       loadRun:async()=>({id:runId,status:run.status,budgetRemaining}),
       loadPending:()=>store.listPendingIcpCandidates(runId),
-      processOne:async(c)=>{const res=await evaluate(c,{config,invoke,governor,spentToday:daySpent,sourceUses,
+      processOne:async(c)=>{const res=await evaluate(c,{runId,config,invoke,governor,spentToday:daySpent,sourceUses,
         computeJev:async(cand)=>{if(!jevAvailable()||!project)return null;try{const {request,basis,lead}=jevInput(project,{name:cand.name,domain:cand.domain,country:cand.region,description:cand.entity||''});const r=await scoreWithJev({request,basis,lead});return Math.round((r.score/4)*100);}catch{return null;}},
         buildLiquidMessages:(cand)=>[{role:'user',content:'Company: '+(cand.name||cand.domain||'')+'. Region: '+(cand.region||'')+'. Is this a fit for the ICP? Reply verdict fit or no.'}],
-        recordEvidence:(e)=>store.recordIcpEvidence(e),recordVote:(v)=>store.recordIcpVote(v),recordFinding:(f)=>store.recordIcpFinding(f)});daySpent=res.spent;return res;},
+        hasFinding:(id)=>store.getIcpFinding(id),
+        recordEvidence:(e)=>store.recordIcpEvidence(e),recordVote:(v)=>store.recordIcpVote(v),recordFinding:(f)=>store.recordIcpFinding(f),recordCost:(e)=>store.recordIcpCost(e)});daySpent=res.spent;return res;},
       recordCost:async()=>{},
       setStatus:(s)=>store.updateIcpRunStatus(runId,s),
       config,
@@ -683,9 +684,12 @@ function exportAudit(ws,project,from,to,format){
         const ip=iws?.projects.find(x=>x.id===pid);
         const plan=planEnqueue({type:input.type,workspace:iws,project:ip});
         if(plan){
-          const runId=randomUUID();
-          await store.createIcpRun({id:runId,workspace:plan.workspaceId,project:plan.projectId,criteriaHash:plan.criteriaHash});
-          await publishTick(runId,trackingBaseUrl(req).replace(/\/+$/,'')).catch(()=>{});
+          const existing=await store.getActiveIcpRun(plan.workspaceId,plan.projectId,plan.criteriaHash);
+          if(!existing){
+            const runId=randomUUID();
+            await store.createIcpRun({id:runId,workspace:plan.workspaceId,project:plan.projectId,criteriaHash:plan.criteriaHash,status:'queued'});
+            await publishTick(runId,trackingBaseUrl(req).replace(/\/+$/,'')).catch(async()=>{try{await store.updateIcpRunStatus(runId,'idle');}catch{}});
+          }
         }
       }catch{}
     }
