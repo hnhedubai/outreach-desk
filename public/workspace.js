@@ -231,9 +231,43 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
   card('Fullest project',fullest?'<strong>'+e(fullest.name)+' · '+fullest.leads.length+' / '+fullest.maxLeads+'</strong><div class="row-gap">'+bar(fullest.leads.length/fullest.maxLeads*100)+'</div>':empty('No projects yet.'))+'</div>'+
   '<div class="row-gap">'+card('Leads per project',ws.projects.map(p=>'<div class="meter-row"><strong>'+e(p.name)+'</strong>'+bar(p.leads.length/p.maxLeads*100)+'<span>'+p.leads.length+'</span></div>').join('')||empty('No projects yet.'))+'</div>';
  }
- if(page==='audit')body=header('Audit export','Download outreach and suppression events for a date range. Contact identifiers are hashed.')+
+  if(page==='icp-agent'){
+   const c=ws.icpConfig||{};
+   const tab=ui.icpTab||'config';
+   const configForm=card('Autonomy & budget',form('icp-config',
+     '<label class="check">'+check('enabled',c.enabled)+'<span> Enable the ICP Research Agent (runs invisibly on project changes)</span></label>'+
+     '<label>Batch size'+select('batchSize',[['5',5],['10',10],['20',20],['25',25]],c.batchSize??10)+'</label>'+
+     '<label>Max credits/day<input type="number" name="maxCreditsPerDay" min="1" max="50" value="'+(c.maxCreditsPerDay??50)+'"></label>'+
+     '<label>Confidence threshold (matures over time)<input type="number" name="confidenceThreshold" min="0" max="100" value="'+(c.confidenceThreshold??70)+'"></label>'+
+     '<input type="hidden" name="dealTemplates" value="'+e((c.dealTemplates||[]).join(','))+'">'+
+     '<input type="hidden" name="liquidModel" value="'+e((c.liquid&&c.liquid.model)||'')+'">','Save ICP config'));
+   const docs=card('Documentation',icpDocsHtml(ui));
+   return header('ICP Research Agent','Configure the autonomous sourcing engine and read how it behaves.')+
+     '<div class="filters">'+btn('Config','icp-tab',tab==='config'?'active':'',{'data-value':'config'})+btn('Docs','icp-tab',tab==='docs'?'active':'',{'data-value':'docs'})+'</div>'+
+     (tab==='docs'?docs:configForm);
+  }
+  if(page==='audit')body=header('Audit export','Download outreach and suppression events for a date range. Contact identifiers are hashed.')+
   '<div class="narrow">'+card('New export',form('audit','<div class="field-row">'+field('From','from','',{type:'date'})+field('To','to',day(ws.timezone),{type:'date'})+'</div><label>Project'+select('project',[['All projects',''],...ws.projects.map(p=>[p.name,p.id])],'')+'</label><label>Format'+select('format',[['CSV','csv'],['JSONL','jsonl']],'csv')+'</label>','Download export'))+'</div>';
- return tabs(settingsTabs,page,k=>go(k))+body;
+  return tabs(settingsTabs,page,k=>go(k))+body;
+}
+
+// Searchable documentation hub for the ICP Research Agent (single source of truth).
+function icpDocsHtml(ui={}){
+  const q=(ui.icpDocsQuery||'').trim().toLowerCase();
+  const docs=[
+    ['Overview','The agent turns a registered project brief into an evidence-backed shortlist of ideal counterparties, running in batches.'],
+    ['Evidence discipline','Registration proves existence only; never infer rights or ownership; grade every claim; never fabricate contacts (mark "not publicly listed").'],
+    ['Deal-type templates','offtake, equity, EPC — each derives a different "ideal counterparty"; the deal type is chosen at registration.'],
+    ['Config & caps','Batch size (5/10/20/25), a hard 50 credits/day ceiling, per-source caps, and a calibratable confidence threshold.'],
+    ['Registries','AU → ABR/ASIC for entity existence; SA land → SAILIS for tenure.'],
+    ['Verification','An ensemble vote of Jev + Liquid + a deterministic rule-checker; confidence = agreement × evidence grade.'],
+    ['Findings & review','Low-confidence results stay PENDING_REVIEW; nothing is auto-verified. Humans promote.'],
+    ['Audit & export','Every action writes an append-only audit row; exportable as CSV.'],
+    ['Inbound API (v2)','REST/MCP intake with an API-key handshake — planned, not yet enabled.'],
+  ];
+  const match=docs.filter(d=>!q||(d[0]+' '+d[1]).toLowerCase().includes(q));
+  return '<div class="search" style="margin-bottom:12px"><input type="search" placeholder="Search documentation" aria-label="Search documentation" data-input="icpDocsQuery" value="'+e(ui.icpDocsQuery||'')+'"></div>'+
+    (match.length?'<div class="stack">'+match.map(d=>'<div class="icp-doc"><strong>'+e(d[0])+'</strong><p class="muted small">'+e(d[1])+'</p></div>').join('')+'</div>':empty('No docs match your search.'));
 }
 
 
