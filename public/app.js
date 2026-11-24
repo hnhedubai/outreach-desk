@@ -6,6 +6,7 @@ import {parseCsv,parseWorkbook} from './spreadsheet.js';
 import {safeHref,htmlToText} from './sanitize.js';
 import {createTable,buildHtml,setCell} from './composeTable.js';
 import {gridPickerHtml,mountTableEditor,mountGridPicker,tableMenuHtml,quickTablesHtml,mountTableMenu} from './composeTableUI.js';
+import {readTableFromDom,replaceTableDom,moveTable,showTableBar} from './composeTableMessage.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#dialog'),toast=document.querySelector('#toast');
 let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mailTracking=false,mail=null,ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
@@ -532,9 +533,12 @@ function insertTableHtml(html){
   dialog.close();
   if(editor){restoreEditorSelection(editor);document.execCommand('insertHTML',false,html);if(ui.threadDraft)ui.threadDraft.bodyHtml=editor.innerHTML;queueSnapshot();}
 }
-function openTableEditor(model){
+function openTableEditor(model,targetEl){
   dialog.innerHTML='<div class="dialog-head"><h2>Table</h2>'+btn('Close','close-dialog','subtle')+'</div><div class="ct-host"></div>';
-  mountTableEditor(dialog.querySelector('.ct-host'),{model,onInsert:insertTableHtml});
+  mountTableEditor(dialog.querySelector('.ct-host'),{model,onInsert:(html)=>{
+    if(targetEl&&targetEl.isConnected){const wrap=document.createElement('div');wrap.innerHTML=html;const fresh=wrap.querySelector('table');if(fresh)targetEl.replaceWith(fresh);if(ui.threadDraft){const ed=app.querySelector('.th-edit');if(ed)ui.threadDraft.bodyHtml=ed.innerHTML;queueSnapshot();}dialog.close();}
+    else insertTableHtml(html);
+  }});
 }
 function insertTable(){
   dialog.innerHTML='<div class="dialog-head"><h2>Insert table</h2>'+btn('Close','close-dialog','subtle')+'</div><div class="ct-pick-host">'+gridPickerHtml()+'</div>';
@@ -641,9 +645,10 @@ function applyFormat(cmd,value,editor){
    event.preventDefault();navigate(link.getAttribute('href'));return;
   }
  const button=event.target.closest('[data-action]');
- if(!button){
-   const row=event.target.closest('tr[data-open]');if(row&&!event.target.closest('a,input,button,select'))navigate(row.dataset.open);
-  return;
+  if(!button){
+    const row=event.target.closest('tr[data-open]');if(row&&!event.target.closest('a,input,button,select'))navigate(row.dataset.open);
+    const tbl=event.target.closest('.th-edit table');if(tbl&&!event.target.closest('.ct-bar')){showTableBar(tbl);return;}
+   return;
  }
  // Folder links and conversation rows are anchors/divs that carry data-action but have no
  // button default; the folder's href="#" would otherwise clear the hash and drop to the
@@ -754,6 +759,9 @@ function applyFormat(cmd,value,editor){
      if(type==='table-menu-back'){const m=button.closest('.th-table-menu');if(m){m.innerHTML=tableMenuHtml();mountTableMenu(m.querySelector('.ct-pop'));}return;}
      if(type==='table-quick-pick'){closeTableMenu();insertTableHtml(buildHtml(createTable(3,3,{headerRow:true,preset:d.preset})));return;}
      if(type==='table-draw'||type==='table-excel'){closeTableMenu();notify('Not available in this build yet.',true);return;}
+     if(type==='ct-bar-edit'){const bar=button.closest('.ct-bar'),table=bar?.previousElementSibling;if(table)openTableEditor(readTableFromDom(table),table);return;}
+     if(type==='ct-bar-delete'){const bar=button.closest('.ct-bar'),table=bar?.previousElementSibling;if(bar)bar.remove();if(table)table.remove();if(ui.threadDraft){const ed=app.querySelector('.th-edit');if(ed)ui.threadDraft.bodyHtml=ed.innerHTML;queueSnapshot();}return;}
+     if(type==='ct-bar-up'||type==='ct-bar-down'){const bar=button.closest('.ct-bar'),table=bar?.previousElementSibling;if(table){moveTable(table,type==='ct-bar-up'?'up':'down');showTableBar(table);}return;}
      if(type==='table-create'||type==='table-create-custom'){
        const rows=type==='table-create'?Number(d.rows):Number(dialog.querySelector('.ct-custom-rows')?.value||3);
        const cols=type==='table-create'?Number(d.cols):Number(dialog.querySelector('.ct-custom-cols')?.value||3);

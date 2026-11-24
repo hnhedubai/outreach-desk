@@ -655,3 +655,6 @@ body.th-resizing{cursor:col-resize;user-select:none}
 .ct-micon{width:18px;text-align:center;color:var(--muted);font-size:14px}
 .ct-mlabel{flex:1}
 .ct-mchev{color:var(--muted)}
+/* In-message table edit bar */
+.ct-bar{display:inline-flex;gap:6px;align-items:center;margin:2px 0;padding:4px 6px;background:var(--surface-alt);border:1px solid var(--line);border-radius:8px}
+.ct-bar-btn{padding:3px 9px;font-size:12px}
