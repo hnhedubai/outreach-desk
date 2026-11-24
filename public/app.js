@@ -566,6 +566,16 @@ function convertTextToTable(){
   for(let r=0;r<t.rows;r++)for(let c=0;c<t.cols;c++)setCell(t,r,c,{text:grid[r]?.[c]||''});
   insertTableHtml(buildHtml(t));
 }
+// Subtle gear at an inserted table's top-right corner -> opens table properties.
+let gearEl=null,gearTarget=null;
+function ensureGear(){
+  if(gearEl)return gearEl;
+  gearEl=document.createElement('button');gearEl.type='button';gearEl.className='ct-gear';gearEl.title='Table properties';gearEl.setAttribute('aria-label','Table properties');gearEl.textContent='⚙';
+  gearEl.addEventListener('click',()=>{if(gearTarget&&gearTarget.isConnected)openTableEditor(readTableFromDom(gearTarget),gearTarget);hideGear();});
+  document.body.append(gearEl);return gearEl;
+}
+function showGear(table){const g=ensureGear();gearTarget=table;const r=table.getBoundingClientRect();g.style.top=(window.scrollY+r.top+2)+'px';g.style.left=(window.scrollX+r.right-24)+'px';g.classList.add('show');}
+function hideGear(){if(gearEl)gearEl.classList.remove('show');gearTarget=null;}
 function applyFormat(cmd,value,editor){
   editor=editor||app.querySelector('.th-edit');if(!editor)return;
   const isCompose=editor.classList.contains('th-edit');
@@ -597,6 +607,7 @@ function applyFormat(cmd,value,editor){
   if(isCompose){if(ui.threadDraft)ui.threadDraft.bodyHtml=editor.innerHTML;queueSnapshot();}
 }
  app.addEventListener('click',onClick);
+ app.addEventListener('mouseover',event=>{const t=event.target.closest('.th-edit table');if(t)showGear(t);else hideGear();});
  dialog.addEventListener('click',onClick);
  dialog.addEventListener('input',onDialogInput);
  // Thread pane resizing: drag the divider between folders / list / reader, or

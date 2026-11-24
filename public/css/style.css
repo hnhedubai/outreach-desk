@@ -658,3 +658,7 @@ body.th-resizing{cursor:col-resize;user-select:none}
 /* In-message table edit bar */
 .ct-bar{display:inline-flex;gap:6px;align-items:center;margin:2px 0;padding:4px 6px;background:var(--surface-alt);border:1px solid var(--line);border-radius:8px}
 .ct-bar-btn{padding:3px 9px;font-size:12px}
+/* Inserted-table properties gear */
+.ct-gear{position:absolute;display:none;width:22px;height:22px;line-height:20px;text-align:center;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--muted);font-size:13px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.12);z-index:70}
+.ct-gear.show{display:block}
+.ct-gear:hover{color:var(--accent);border-color:var(--accent)}
