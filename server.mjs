@@ -17,7 +17,9 @@ import {newTrackingToken,trackingBaseUrl,trackingPixel,wrapLinks,wrapTextLinks,s
 import {newScheduleId,enqueueQStashDelay,cancelQStashDelay} from './schedule.mjs';
 import {verifyQStashSignature,runWorkerTick,publishTick} from './icpPump.mjs';
 import {planEnqueue} from './icpEnqueue.mjs';
-import {processCandidate} from './icpProcess.mjs';
+import {evaluate} from './icpEvaluate.mjs';
+import {createInvoker} from './icpInvoke.mjs';
+import {createGovernor} from './icpTools.mjs';
 import {defaultIcpConfig} from './icp.mjs';
 import {authUsername,clearSessions,createSession,destroySession,ensureAuth,ensureAdminPassword,initSessions,readAuth,sessionFrom,setPassword,verifyPassword} from './auth.mjs';
 export function classifyStreamError(error,req){
@@ -445,11 +447,19 @@ function exportAudit(ws,project,from,to,format){
     const state=await load();
     const ws=state.workspaces.find(w=>w.id===run.workspace);
     const config=ws?.icpConfig||defaultIcpConfig();
-    const budgetRemaining=Math.max(0,(Number(config.maxCreditsPerDay)||50)-(await store.icpCreditsSpentToday()));
+    const spentToday=await store.icpCreditsSpentToday();
+    const budgetRemaining=Math.max(0,(Number(config.maxCreditsPerDay)||50)-spentToday);
+    const project=ws?.projects.find(x=>x.id===run.project);
+    const invoke=createInvoker();
+    const governor=createGovernor({maxCreditsPerDay:config.maxCreditsPerDay});
+    const sourceUses={};let daySpent=spentToday;
     const out=await runWorkerTick({
       loadRun:async()=>({id:runId,status:run.status,budgetRemaining}),
       loadPending:()=>store.listPendingIcpCandidates(runId),
-      processOne:(c)=>processCandidate(c,{config,recordFinding:(f)=>store.recordIcpFinding(f)}),
+      processOne:async(c)=>{const res=await evaluate(c,{config,invoke,governor,spentToday:daySpent,sourceUses,
+        computeJev:async(cand)=>{if(!jevAvailable()||!project)return null;try{const {request,basis,lead}=jevInput(project,{name:cand.name,domain:cand.domain,country:cand.region,description:cand.entity||''});const r=await scoreWithJev({request,basis,lead});return Math.round((r.score/4)*100);}catch{return null;}},
+        buildLiquidMessages:(cand)=>[{role:'user',content:'Company: '+(cand.name||cand.domain||'')+'. Region: '+(cand.region||'')+'. Is this a fit for the ICP? Reply verdict fit or no.'}],
+        recordEvidence:(e)=>store.recordIcpEvidence(e),recordVote:(v)=>store.recordIcpVote(v),recordFinding:(f)=>store.recordIcpFinding(f)});daySpent=res.spent;return res;},
       recordCost:async()=>{},
       setStatus:(s)=>store.updateIcpRunStatus(runId,s),
       config,
