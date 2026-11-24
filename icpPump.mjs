@@ -25,7 +25,7 @@ export function planSlice(pending = [], { budgetRemaining = 0, batchSize = 10 } 
 export async function publishTick(runId, baseUrl, { fetchFn = fetch, token = process.env.QSTASH_TOKEN, url } = {}) {
   if (!token) throw Object.assign(new Error('QSTASH_TOKEN is not set; cannot pump the ICP run.'), { status: 503 });
   const dest = (url || QSTASH_BASE()) + '/v2/publish/' + encodeURIComponent(String(baseUrl || '').replace(/\/+$/, '') + '/api/icp/worker');
-  const res = await fetchFn(dest, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ runId }) });
+  const res = await fetchFn(dest, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ runId }) });
   if (!res || !res.ok) throw Object.assign(new Error('QStash publish failed: ' + (res && res.status)), { status: 502 });
   return await res.json().catch(() => ({}));
 }

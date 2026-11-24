@@ -14,9 +14,10 @@ export function routeSources(candidate = {}, config = {}) {
   const region = String(candidate.region || '').toUpperCase();
   const list = new Set(['Exa']);
   if (region) for (const key of Object.keys(regs)) {
-    if (key === region || key.startsWith(region + '-') || region.startsWith(key.split('-')[0] + '-')) {
-      for (const t of regs[key]) list.add(t);
-    }
+    // Include a registry only when the candidate's region is that scope or deeper within it
+    // (e.g. region AU-SA-land ⊂ AU). Prevents a land-only registry firing for every AU candidate.
+    const scope = key.toUpperCase();
+    if (region === scope || region.startsWith(scope + '-')) for (const t of regs[key]) list.add(t);
   }
   return [...list];
 }

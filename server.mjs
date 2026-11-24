@@ -679,7 +679,7 @@ function exportAudit(ws,project,from,to,format){
     // Dormant unless ws.icpConfig.enabled; never fails the user's action if QStash is absent.
     if(input.type==='project-add'||input.type==='targeting'){
       try{
-        const iws=state.workspaces.find(w=>w.id===input.input?.workspace);
+        const iws=state.workspaces.find(w=>w.id===(input.input?.workspace||state.active));
         const pid=input.type==='project-add'?result?.project:input.input?.project;
         const ip=iws?.projects.find(x=>x.id===pid);
         const plan=planEnqueue({type:input.type,workspace:iws,project:ip});

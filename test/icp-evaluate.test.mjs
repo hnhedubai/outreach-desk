@@ -7,7 +7,8 @@ import {createGovernor} from '../icpTools.mjs';
 test('routeSources adds the region registries on top of Exa', () => {
   assert.deepEqual(routeSources({ region: '' }), ['Exa']);
   const au = routeSources({ region: 'AU' });
-  assert.ok(au.includes('Exa') && au.includes('ABR') && au.includes('ASIC'), au.join(','));
+  assert.deepEqual(au, ['Exa', 'ABR', 'ASIC']); // generic AU: national registries only, NOT the SA-land registry
+  assert.deepEqual(routeSources({ region: 'AU-SA-LAND' }), ['Exa', 'ABR', 'ASIC', 'SAILIS']); // SA land: national + SAILIS
 });
 
 test('gradeFor marks registries Documented and search Corroborated', () => {
@@ -32,14 +33,14 @@ test('evaluate spends through the governor, collects evidence, and defers a fitt
     recordEvidence: (e) => ev.push(e), recordVote: (v) => votes.push(v), recordFinding: (f) => { finding = f; }, recordCost: (c) => costs.push(c),
   });
   assert.equal(res.decision, 'PENDING_REVIEW');
-  assert.equal(res.usedSources.length, 4); // Exa + ABR + ASIC + SAILIS (AU routing)
-  assert.equal(ev.length, 4);
+  assert.equal(res.usedSources.length, 3); // Exa + ABR + ASIC (generic AU; SAILIS is land-only)
+  assert.equal(ev.length, 3);
   assert.deepEqual(votes.map(v => v.voter).sort(), ['jev', 'liquid', 'rule']);
   assert.equal(finding.decision, 'PENDING_REVIEW');
-  assert.equal(res.spent, 7); // Exa2 + ABR1 + ASIC1 + SAILIS2 + Liquid1
+  assert.equal(res.spent, 5); // Exa2 + ABR1 + ASIC1 + Liquid1
   // Every committed call is persisted to the ledger so the daily cap holds across ticks.
-  assert.equal(costs.length, 5);
-  assert.equal(costs.reduce((a, c) => a + c.credits, 0), 7);
+  assert.equal(costs.length, 4);
+  assert.equal(costs.reduce((a, c) => a + c.credits, 0), 5);
   assert.ok(costs.every(c => c.runId === 'run1' && c.committed === true));
 });
 
