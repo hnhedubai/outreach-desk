@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, ocJurisdiction} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -182,4 +182,39 @@ test('GBIZINFO uses a GET with access_token and parses XML', async () => {
 test('GBIZINFO without a key is not-configured (refunds)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
   await assert.rejects(() => invoke('GBIZINFO', { query: 'x' }), /not-configured: GBIZINFO_API_KEY/);
+});
+
+const FYLINGS_JSON = { count: 1, results: [{ legal_name: 'DANGOTE CEMENT PLC', registration_no: '208767', country: 'NG', status: 'active', source: 'CAC', source_url: 'https://www.cac.gov.ng' }] };
+
+test('fyCountry extracts an ISO-2 code from a region', () => {
+  assert.equal(fyCountry('NG'), 'NG');
+  assert.equal(fyCountry('ZA-WA'), 'ZA');
+  assert.equal(fyCountry(''), '');
+  assert.equal(fyCountry('NIGERIA'), ''); // not a 2-letter code → no country filter
+});
+
+test('parseFylings extracts the first company + registration number', () => {
+  const r = parseFylings(FYLINGS_JSON);
+  assert.equal(r.company_number, '208767');
+  assert.equal(r.name, 'DANGOTE CEMENT PLC');
+  assert.equal(r.jurisdiction, 'ng');
+  assert.equal(r.count, 1);
+  assert.equal(r.found, true);
+  assert.equal(parseFylings({ count: 0, results: [] }).found, false);
+});
+
+test('FYLINGS uses a Bearer GET with country scope and parses JSON', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => FYLINGS_JSON }; };
+  const invoke = createInvoker({ env: { FYLINGS_API_KEY: 'fk' }, fetchFn });
+  const r = await invoke('FYLINGS', { query: 'Dangote', region: 'NG' });
+  assert.ok(seen.url.includes('/v1/search?'));
+  assert.ok(seen.url.includes('country=NG'));
+  assert.equal(seen.opts.headers.Authorization, 'Bearer fk');
+  assert.equal(r.company_number, '208767');
+});
+
+test('FYLINGS without a key is not-configured (refunds)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('FYLINGS', { query: 'x' }), /not-configured: FYLINGS_API_KEY/);
 });

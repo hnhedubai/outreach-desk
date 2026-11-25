@@ -105,8 +105,30 @@ export function parseGbiz(xml) {
   return { count, company_number: num, name, status, jurisdiction: 'jp', url: '', claim: num ? (name + ' · ' + num) : '', found: /^\d{12}$/.test(num) };
 }
 
+// Fylings (pan-African KYB registry aggregator): ISO-2 country code from a region string.
+export function fyCountry(region) {
+  const top = String(region || '').toUpperCase().split('-')[0];
+  return /^[A-Z]{2}$/.test(top) ? top : '';
+}
+
+// Fylings /v1/search → {count, results:[{legal_name, registration_no, country, status, source_url}]}.
+export function parseFylings(payload) {
+  const results = payload?.results || payload?.data || [];
+  const first = results[0] || {};
+  const num = String(first.registration_no || '').trim();
+  return {
+    count: Number(payload?.count || results.length || 0),
+    company_number: num,
+    name: first.legal_name || first.name || '',
+    status: first.status || '',
+    jurisdiction: String(first.country || '').toLowerCase(),
+    url: first.source_url || '',
+    claim: num ? ((first.legal_name || '') + ' · ' + num + (first.status ? ' · ' + first.status : '')) : '',
+    found: results.length > 0 && !!num,
+  };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
-  // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
   return async function invoke(name, input = {}) {
@@ -171,6 +193,17 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const gR = await fetchFn(gBase + '/hojin-list?' + new URLSearchParams({ name: input.query || '', access_token: env.GBIZINFO_API_KEY }).toString(), { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
         if (!gR || !gR.ok) throw new Error('HTTP ' + (gR && gR.status));
         return parseGbiz(await gR.text());
+      }
+      case 'FYLINGS': {
+        // Fylings: Bearer token, JSON search; scoped to a country when the region provides one.
+        if (!env.FYLINGS_API_KEY) throw new Error('not-configured: FYLINGS_API_KEY');
+        const fBase = (env.FYLINGS_ENDPOINT || 'https://www.fylings.com/api').replace(/\/+$/, '');
+        const fParams = { q: input.query || '' };
+        const cc = fyCountry(input.region);
+        if (cc) fParams.country = cc;
+        const fR = await fetchFn(fBase + '/v1/search?' + new URLSearchParams(fParams).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.FYLINGS_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
+        if (!fR || !fR.ok) throw new Error('HTTP ' + (fR && fR.status));
+        return parseFylings(await fR.json());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';

@@ -10,6 +10,7 @@ export const TOOL_SPECS = {
   COMPANIES_HOUSE: { cost: 1, evidenceType: 'existence', region: 'GB' },
   SIRENE:    { cost: 1, evidenceType: 'existence', region: 'FR' },
   GBIZINFO:  { cost: 1, evidenceType: 'existence', region: 'JP' },
+  FYLINGS:   { cost: 1, evidenceType: 'existence' },
   Exa:       { cost: 2, evidenceType: 'signal' },
   Perplexity:{ cost: 1, evidenceType: 'synthesis' },
   LimaData:  { cost: 4, evidenceType: 'contact' },
