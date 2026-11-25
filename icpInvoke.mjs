@@ -55,7 +55,44 @@ export function parseOC(payload) {
   };
 }
 
+// Companies House (UK): JSON search → {items:[{company_name, company_number, company_status}]}.
+export function parseCH(payload) {
+  const items = payload?.items || [];
+  const first = items[0] || {};
+  const num = String(first.company_number || '').trim();
+  return {
+    count: Number(payload?.hits || items.length || 0),
+    company_number: num,
+    name: first.company_name || '',
+    status: first.company_status || '',
+    jurisdiction: 'gb',
+    url: '',
+    claim: num ? (first.company_name + ' · ' + num + (first.company_status ? ' · ' + first.company_status : '')) : '',
+    found: items.length > 0 && !!num,
+  };
+}
+
+// SIRENE (France, INSEE): JSON → {hits:{hits:[{siren, uniteLegal:{denominationUniteLegale, etatAdministratifUniteLegale:{code}}}]}}.
+export function parseSirene(payload) {
+  const hits = payload?.hits?.hits || [];
+  const first = hits[0] || {};
+  const ul = first.uniteLegal || first || {};
+  const siren = String(first.siren || ul.siren || '').trim();
+  const status = (ul.etatAdministratifUniteLegale && ul.etatAdministratifUniteLegale.code) || ul.etatAdministratifUniteLegale || '';
+  return {
+    count: Number(payload?.total || payload?.hits?.total || hits.length || 0),
+    company_number: siren,
+    name: ul.denominationUniteLegale || ul.nomComplet1 || '',
+    status,
+    jurisdiction: 'fr',
+    url: '',
+    claim: siren ? ((ul.denominationUniteLegale || '') + ' · ' + siren) : '',
+    found: hits.length > 0 && !!siren,
+  };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
+  // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
   return async function invoke(name, input = {}) {
@@ -94,6 +131,24 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const r = await fetchFn(base + '/companies/search?' + qs.toString(), { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
         if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
         return parseOC(await r.json());
+      }
+      case 'COMPANIES_HOUSE': {
+        // Companies House: HTTP Basic (api_key as username, blank password), JSON search.
+        if (!env.COMPANIES_HOUSE_API_KEY) throw new Error('not-configured: COMPANIES_HOUSE_API_KEY');
+        const chBase = (env.COMPANIES_HOUSE_ENDPOINT || 'https://api.company-information.service.gov.uk').replace(/\/+$/, '');
+        const chAuth = 'Basic ' + Buffer.from(env.COMPANIES_HOUSE_API_KEY + ':').toString('base64');
+        const chR = await fetchFn(chBase + '/search/companies?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: chAuth }, signal: AbortSignal.timeout(timeoutMs) });
+        if (!chR || !chR.ok) throw new Error('HTTP ' + (chR && chR.status));
+        return parseCH(await chR.json());
+      }
+      case 'SIRENE': {
+        // SIRENE (INSEE): OAuth2 bearer token; here supplied pre-minted via env. Tolerant parse.
+        if (!env.SIRENE_API_KEY) throw new Error('not-configured: SIRENE_API_KEY');
+        const sBase = (env.SIRENE_ENDPOINT || 'https://api.insee.fr/entreprises/sirene/V3.11').replace(/\/+$/, '');
+        const sQ = 'uniteLegalUniteLegaleDenominationUniteLegale:"' + String(input.query || '').replace(/["\\]/g, '') + '"';
+        const sR = await fetchFn(sBase + '/unitesLegal?' + new URLSearchParams({ q: sQ, nombre: '1' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.SIRENE_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
+        if (!sR || !sR.ok) throw new Error('HTTP ' + (sR && sR.status));
+        return parseSirene(await sR.json());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';

@@ -7,6 +7,8 @@ export const TOOL_SPECS = {
   ASIC:      { cost: 1, evidenceType: 'officers',        region: 'AU' },
   SAILIS:    { cost: 2, evidenceType: 'land',            region: 'AU-SA' },
   OC:        { cost: 1, evidenceType: 'existence' },
+  COMPANIES_HOUSE: { cost: 1, evidenceType: 'existence', region: 'GB' },
+  SIRENE:    { cost: 1, evidenceType: 'existence', region: 'FR' },
   Exa:       { cost: 2, evidenceType: 'signal' },
   Perplexity:{ cost: 1, evidenceType: 'synthesis' },
   LimaData:  { cost: 4, evidenceType: 'contact' },

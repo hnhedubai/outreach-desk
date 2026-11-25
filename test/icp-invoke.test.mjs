@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr, parseOC, ocJurisdiction} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -115,4 +115,43 @@ test('OC uses a JSON GET with api_token + jurisdiction and parses the result', a
 test('OC without a key is not-configured (refunds)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
   await assert.rejects(() => invoke('OC', { query: 'x' }), /not-configured: OPENCORPORATES_API_KEY/);
+});
+
+const CH_JSON = { hits: 1, items: [{ company_name: 'ACME LTD', company_number: '01234567', company_status: 'active' }] };
+const SIRENE_JSON = { total: 1, hits: { total: 1, hits: [{ siren: '123456782', uniteLegal: { denominationUniteLegale: 'ACME SARL', etatAdministratifUniteLegale: { code: 'A' } } }] } };
+
+test('parseCH / parseSirene extract the first company + normalize to company_number', () => {
+  const ch = parseCH(CH_JSON);
+  assert.equal(ch.company_number, '01234567'); assert.equal(ch.name, 'ACME LTD'); assert.equal(ch.status, 'active'); assert.equal(ch.found, true);
+  const s = parseSirene(SIRENE_JSON);
+  assert.equal(s.company_number, '123456782'); assert.equal(s.name, 'ACME SARL'); assert.equal(s.status, 'A'); assert.equal(s.found, true);
+  assert.equal(parseCH({ items: [] }).found, false);
+  assert.equal(parseSirene({ hits: { hits: [] } }).found, false);
+});
+
+test('COMPANIES_HOUSE uses HTTP Basic auth on the search endpoint', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => CH_JSON }; };
+  const invoke = createInvoker({ env: { COMPANIES_HOUSE_API_KEY: 'chkey' }, fetchFn });
+  const r = await invoke('COMPANIES_HOUSE', { query: 'Acme Ltd' });
+  assert.ok(seen.url.includes('/search/companies?'));
+  assert.ok(seen.url.includes('q=Acme'));
+  assert.equal(seen.opts.headers.Authorization, 'Basic ' + Buffer.from('chkey:').toString('base64'));
+  assert.equal(r.company_number, '01234567');
+});
+
+test('SIRENE uses a Bearer token on the unitesLegal endpoint', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => SIRENE_JSON }; };
+  const invoke = createInvoker({ env: { SIRENE_API_KEY: 'sirtok' }, fetchFn });
+  const r = await invoke('SIRENE', { query: 'Acme SARL' });
+  assert.ok(seen.url.includes('/unitesLegal?'));
+  assert.equal(seen.opts.headers.Authorization, 'Bearer sirtok');
+  assert.equal(r.company_number, '123456782');
+});
+
+test('COMPANIES_HOUSE and SIRENE without keys are not-configured (refund)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('COMPANIES_HOUSE', { query: 'x' }), /not-configured: COMPANIES_HOUSE_API_KEY/);
+  await assert.rejects(() => invoke('SIRENE', { query: 'x' }), /not-configured: SIRENE_API_KEY/);
 });

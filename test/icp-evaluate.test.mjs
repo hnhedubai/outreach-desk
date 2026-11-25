@@ -9,8 +9,10 @@ test('routeSources adds the region registries on top of Exa', () => {
   const au = routeSources({ region: 'AU' });
   assert.deepEqual(au, ['Exa', 'ABR', 'ASIC']); // generic AU: national registries only, NOT the SA-land registry
   assert.deepEqual(routeSources({ region: 'AU-SA-LAND' }), ['Exa', 'ABR', 'ASIC', 'SAILIS']); // SA land: national + SAILIS
-  assert.deepEqual(routeSources({ region: 'US' }), ['Exa', 'OC']); // US/CA/UK/EU route to OpenCorporates
+  assert.deepEqual(routeSources({ region: 'US' }), ['Exa', 'OC']); // US/CA route to OpenCorporates
   assert.ok(routeSources({ region: 'GB' }).includes('OC') && routeSources({ region: 'FR' }).includes('OC'));
+  assert.deepEqual(routeSources({ region: 'GB' }), ['Exa', 'COMPANIES_HOUSE', 'OC']); // national first, OC fallback
+  assert.deepEqual(routeSources({ region: 'FR' }), ['Exa', 'SIRENE', 'OC']);
 });
 
 test('gradeFor marks registries Documented and search Corroborated', () => {
@@ -116,4 +118,40 @@ test('evaluate promotes an OpenCorporates company number for a US candidate', as
   assert.equal(res.votes.rule, 'fit');
   assert.equal(res.decision, 'PENDING_REVIEW');
   assert.equal(finding.decision, 'PENDING_REVIEW');
+});
+
+test('evaluate runs the national registry first and skips the OC fallback when it confirms', async () => {
+  const invoke = async (name) => {
+    if (name === 'COMPANIES_HOUSE') return { company_number: '01234567', name: 'Acme Ltd', status: 'active', found: true };
+    if (name === 'OC') throw new Error('should-not-run'); // must be skipped once CH confirmed the id
+    if (name === 'Liquid') return { choices: [{ message: { content: 'fit' } }] };
+    return { url: 'https://x/' + name, claim: 'c' }; // Exa
+  };
+  const cand = { id: 'cGB', region: 'GB', name: 'Acme Ltd', domain: 'acme.co.uk' };
+  let finding = null;
+  const res = await evaluate(cand, {
+    config: { confidenceThreshold: 70, perSourceCaps: {} }, invoke, governor: createGovernor(), spentToday: 0, sourceUses: {},
+    computeJev: () => 90, recordFinding: (f) => { finding = f; },
+  });
+  assert.equal(cand.companyNumber, '01234567');
+  assert.ok(res.usedSources.includes('COMPANIES_HOUSE'));
+  assert.ok(!res.usedSources.includes('OC'), 'OC fallback skipped when national registry confirmed');
+  assert.equal(finding.decision, 'PENDING_REVIEW');
+});
+
+test('evaluate falls back to OC when the national registry is unconfigured', async () => {
+  const invoke = async (name) => {
+    if (name === 'SIRENE') throw new Error('not-configured: SIRENE_API_KEY');
+    if (name === 'OC') return { company_number: '999999999', name: 'Acme SARL', found: true };
+    if (name === 'Liquid') return { choices: [{ message: { content: 'fit' } }] };
+    return { url: 'https://x/' + name, claim: 'c' };
+  };
+  const cand = { id: 'cFR', region: 'FR', name: 'Acme SARL', domain: 'acme.fr' };
+  const res = await evaluate(cand, {
+    config: { confidenceThreshold: 70, perSourceCaps: {} }, invoke, governor: createGovernor(), spentToday: 0, sourceUses: {},
+    computeJev: () => 90, recordFinding: () => {},
+  });
+  assert.ok(res.usedSources.includes('OC'), 'OC runs when SIRENE is unavailable');
+  assert.equal(cand.companyNumber, '999999999');
+  assert.equal(res.decision, 'PENDING_REVIEW');
 });
