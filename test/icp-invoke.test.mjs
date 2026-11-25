@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -217,4 +217,33 @@ test('FYLINGS uses a Bearer GET with country scope and parses JSON', async () =>
 test('FYLINGS without a key is not-configured (refunds)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
   await assert.rejects(() => invoke('FYLINGS', { query: 'x' }), /not-configured: FYLINGS_API_KEY/);
+});
+
+const CIPC_JSON = { data: [{ companyName: 'KAROO FREIGHT (PTY) LTD', companyRegistrationNumber: '2019/482113/07', status: 'In Business' }] };
+
+test('parseCIPC tolerates list and single-object shapes', () => {
+  const r = parseCIPC(CIPC_JSON);
+  assert.equal(r.company_number, '2019/482113/07');
+  assert.equal(r.name, 'KAROO FREIGHT (PTY) LTD');
+  assert.equal(r.status, 'In Business');
+  assert.equal(r.jurisdiction, 'za');
+  assert.equal(r.found, true);
+  // Single-object shape also parses.
+  assert.equal(parseCIPC({ companyName: 'X', companyRegistrationNumber: '99/1' }).company_number, '99/1');
+  assert.equal(parseCIPC({ data: [] }).found, false);
+});
+
+test('CIPC uses a Bearer GET on the search endpoint', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => CIPC_JSON }; };
+  const invoke = createInvoker({ env: { CIPC_API_KEY: 'ck' }, fetchFn });
+  const r = await invoke('CIPC', { query: 'Karoo Freight' });
+  assert.ok(seen.url.includes('/companies/search?'));
+  assert.equal(seen.opts.headers.Authorization, 'Bearer ck');
+  assert.equal(r.company_number, '2019/482113/07');
+});
+
+test('CIPC without a key is not-configured (refunds)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('CIPC', { query: 'x' }), /not-configured: CIPC_API_KEY/);
 });

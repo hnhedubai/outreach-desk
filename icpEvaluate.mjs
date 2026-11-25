@@ -7,7 +7,7 @@ import {callTool} from './icpTools.mjs';
 import {ensemble} from './icpScore.mjs';
 import {REGISTRY_ROUTING, LIQUID_MODEL} from './icp.mjs';
 
-const REGISTRY_TOOLS = new Set(['ABR', 'ASIC', 'SAILIS', 'OC', 'COMPANIES_HOUSE', 'SIRENE', 'GBIZINFO', 'FYLINGS']);
+const REGISTRY_TOOLS = new Set(['ABR', 'ASIC', 'SAILIS', 'OC', 'COMPANIES_HOUSE', 'SIRENE', 'GBIZINFO', 'FYLINGS', 'CIPC']);
 
 export function routeSources(candidate = {}, config = {}) {
   const regs = config.registries || REGISTRY_ROUTING;
@@ -50,8 +50,8 @@ export async function evaluate(candidate, {
   let spent = Number(spentToday) || 0;
   const usedSources = [];
   for (const tool of routeSources(candidate, config)) {
-    // Fallback: skip OpenCorporates when a national registry already confirmed an identifier.
-    if (tool === 'OC' && (candidate.abn || candidate.acn || candidate.companyNumber)) continue;
+    // Fallback: once a national registry confirms an identifier, skip the aggregator sources (Fylings/OC).
+    if ((tool === 'OC' || tool === 'FYLINGS') && (candidate.abn || candidate.acn || candidate.companyNumber)) continue;
     const res = await callTool(tool, { query: candidate.name || candidate.domain, region: candidate.region }, { invoke, governor, spentToday: spent, perSourceCaps, sourceUses });
     if (!res.ok) continue; // cap / budget / not-configured → no spend, no fabricated evidence
     spent += res.credits;

@@ -14,7 +14,7 @@ test('routeSources adds the region registries on top of Exa', () => {
   assert.deepEqual(routeSources({ region: 'GB' }), ['Exa', 'COMPANIES_HOUSE', 'OC']); // national first, OC fallback
   assert.deepEqual(routeSources({ region: 'FR' }), ['Exa', 'SIRENE', 'OC']);
   assert.deepEqual(routeSources({ region: 'JP' }), ['Exa', 'GBIZINFO', 'OC']);
-  assert.deepEqual(routeSources({ region: 'ZA' }), ['Exa', 'FYLINGS', 'OC']); // pan-African first, OC fallback
+  assert.deepEqual(routeSources({ region: 'ZA' }), ['Exa', 'CIPC', 'FYLINGS', 'OC']); // national first, then aggregators
 });
 
 test('gradeFor marks registries Documented and search Corroborated', () => {
@@ -193,5 +193,24 @@ test('evaluate runs Fylings for an African candidate and skips the OC fallback',
   assert.equal(cand.companyNumber, '208767');
   assert.ok(res.usedSources.includes('FYLINGS') && !res.usedSources.includes('OC'));
   assert.equal(res.votes.rule, 'fit');
+  assert.equal(finding.decision, 'PENDING_REVIEW');
+});
+
+test('evaluate runs CIPC first for a South Africa candidate and skips both aggregators on confirm', async () => {
+  const invoke = async (name) => {
+    if (name === 'CIPC') return { company_number: '2019/482113/07', name: 'Karoo Freight (Pty) Ltd', status: 'In Business', found: true };
+    if (name === 'FYLINGS' || name === 'OC') throw new Error('should-not-run'); // must skip once CIPC confirms
+    if (name === 'Liquid') return { choices: [{ message: { content: 'fit' } }] };
+    return { url: 'https://x/' + name, claim: 'c' }; // Exa
+  };
+  const cand = { id: 'cZA', region: 'ZA', name: 'Karoo Freight', domain: 'karoofreight.co.za' };
+  let finding = null;
+  const res = await evaluate(cand, {
+    config: { confidenceThreshold: 70, perSourceCaps: {} }, invoke, governor: createGovernor(), spentToday: 0, sourceUses: {},
+    computeJev: () => 90, recordFinding: (f) => { finding = f; },
+  });
+  assert.equal(cand.companyNumber, '2019/482113/07');
+  assert.ok(res.usedSources.includes('CIPC'));
+  assert.ok(!res.usedSources.includes('FYLINGS') && !res.usedSources.includes('OC'), 'both aggregators skipped');
   assert.equal(finding.decision, 'PENDING_REVIEW');
 });

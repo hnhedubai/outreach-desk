@@ -128,6 +128,17 @@ export function parseFylings(payload) {
   };
 }
 
+// CIPC (South Africa): OAuth2 bearer token (pre-minted via env, like SIRENE); JSON company record.
+// Response shape varies by endpoint, so this is tolerant across the known field aliases.
+export function parseCIPC(payload) {
+  const arr = Array.isArray(payload) ? payload : (payload?.data || payload?.companies || payload?.results || payload?.item || (payload?.companyName ? [payload] : []));
+  const first = arr[0] || {};
+  const num = String(first.companyRegistrationNumber || first.registrationNumber || first.RegistrationNumber || first.companyNumber || '').trim();
+  const name = first.companyName || first.name || first.Name || '';
+  const status = first.status || first.companyStatus || first.Status || '';
+  return { count: arr.length, company_number: num, name, status, jurisdiction: 'za', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
@@ -204,6 +215,14 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const fR = await fetchFn(fBase + '/v1/search?' + new URLSearchParams(fParams).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.FYLINGS_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
         if (!fR || !fR.ok) throw new Error('HTTP ' + (fR && fR.status));
         return parseFylings(await fR.json());
+      }
+      case 'CIPC': {
+        // CIPC (South Africa): OAuth2 bearer token (pre-minted via env), JSON company search.
+        if (!env.CIPC_API_KEY) throw new Error('not-configured: CIPC_API_KEY');
+        const cBase = (env.CIPC_ENDPOINT || 'https://api.cipc.co.za').replace(/\/+$/, '');
+        const cR = await fetchFn(cBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.CIPC_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
+        if (!cR || !cR.ok) throw new Error('HTTP ' + (cR && cR.status));
+        return parseCIPC(await cR.json());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';

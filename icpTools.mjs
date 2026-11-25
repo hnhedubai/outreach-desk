@@ -11,6 +11,7 @@ export const TOOL_SPECS = {
   SIRENE:    { cost: 1, evidenceType: 'existence', region: 'FR' },
   GBIZINFO:  { cost: 1, evidenceType: 'existence', region: 'JP' },
   FYLINGS:   { cost: 1, evidenceType: 'existence' },
+  CIPC:      { cost: 1, evidenceType: 'existence', region: 'ZA' },
   Exa:       { cost: 2, evidenceType: 'signal' },
   Perplexity:{ cost: 1, evidenceType: 'synthesis' },
   LimaData:  { cost: 4, evidenceType: 'contact' },
