@@ -262,12 +262,16 @@ function icpDocsHtml(ui={}){
   const q=(ui.icpDocsQuery||'').trim().toLowerCase();
   const docs=[
     ['Overview','The agent turns a registered project brief into an evidence-backed shortlist of ideal counterparties, running in batches.'],
+    ['How it runs','Event-driven off project-add / targeting edits via a QStash self-rescheduling pump — no cron. Dormant until the Config tab enables it (icpConfig.enabled).'],
+    ['Discovery','Each fresh run makes one budget-guarded search to seed candidate companies (domain + name), deduped account-wide, then judges them one slice per tick.'],
     ['Evidence discipline','Registration proves existence only; never infer rights or ownership; grade every claim; never fabricate contacts (mark "not publicly listed").'],
     ['Deal-type templates','offtake, equity, EPC — each derives a different "ideal counterparty"; the deal type is chosen at registration.'],
-    ['Config & caps','Batch size (5/10/20/25), a hard 50 credits/day ceiling, per-source caps, and a calibratable confidence threshold.'],
-    ['Registries','AU → ABR/ASIC for entity existence; SA land → SAILIS for tenure.'],
-    ['Verification','An ensemble vote of Jev + Liquid + a deterministic rule-checker; confidence = agreement × evidence grade.'],
-    ['Findings & review','Low-confidence results stay PENDING_REVIEW; nothing is auto-verified. Humans promote.'],
+    ['Config & caps','Batch size (5/10/20/25), a hard 50 credits/day ceiling enforced through the cost ledger, per-source caps counted per day, and a calibratable confidence threshold.'],
+    ['Registries','AU → ABR/ASIC for entity existence; SA land → SAILIS for tenure. Opt-in: a registry is only used when its env key, endpoint and per-source cap are set; otherwise it abstains and refunds.'],
+    ['Verification','An ensemble vote of Jev + Liquid + a deterministic rule-checker; confidence = agreement × evidence grade. Voters abstain when unavailable, so a missing source never fabricates a vote.'],
+    ['Findings & review','A qualifying candidate lands in PENDING_REVIEW — never auto-verified. In the Queue tab an admin Promotes it to a real lead or Dismisses it.'],
+    ['Environment keys','EXA_API_KEY, PERPLEXITY_API_KEY, LIQUID_API_KEY (+ LIQUID_MODEL, default d1.2-ultra), ABR/ASIC/SAILIS _API_KEY + _ENDPOINT, TYPESAFE_API_KEY (Jev), QSTASH_TOKEN + QSTASH_CURRENT/NEXT_SIGNING_KEY. Secrets live in env/Render only — never the DB or this panel.'],
+    ['Known limits','Global dedup means each company is judged once ever; two runs ticking at the same moment can briefly overshoot the daily cap; a live QStash smoke test is still pending.'],
     ['Audit & export','Every action writes an append-only audit row; exportable as CSV.'],
     ['Inbound API (v2)','REST/MCP intake with an API-key handshake — planned, not yet enabled.'],
   ];

@@ -37,6 +37,13 @@ built-in `node:sqlite` and loads nothing external at runtime. Full rule in §5.
 - `jev.mjs` — TypeSafe/Jev scoring client. `jevInput` (evidence + basis hash),
   `scoreWithJev` (call + validate + tier).
 - `firecrawl.mjs`, `research-providers.mjs` — third-party research clients.
+- **ICP Research Agent** (`icp*.mjs`, see §9): `icp.mjs` (pure engine core: config
+  validation, hashing, dedup, `confidence`), `icpPump.mjs` (QStash signature verify +
+  budgeted slice + worker tick), `icpTools.mjs` (tool registry + cost governor),
+  `icpInvoke.mjs` (real provider invokers), `icpScore.mjs` (ensemble voters),
+  `icpEvaluate.mjs` (per-candidate evaluate), `icpDiscover.mjs` (candidate seeding),
+  `icpEnqueue.mjs` (registration decision + promote payload). State lives in the
+  `icp_*` tables + `cost_ledger` (`db.mjs`); admin UI in `public/workspace.js`.
 - `auth.mjs` — password hashing + in-memory sessions.
 - `score-nordic.mjs`, `reset-password.mjs` — operator CLIs.
 - `Jev_Scoring_Logic.md` — the authoritative tier/criteria spec. `jev.mjs` must match it.
@@ -68,12 +75,20 @@ built-in `node:sqlite` and loads nothing external at runtime. Full rule in §5.
    guards, and the credit floors (Firecrawl 105-credit reserve; LimaData >=4 credits for
    `find/email_work`).
     Outcomes must be reviewed before saving; deliverability stays labelled unverified.
- 9. **TLS verification and store choice are never left to the ambient environment.** Startup
-    calls `enforceTlsVerification()` (`db.mjs`) before any provider or database connection, so an
-    inherited `NODE_TLS_REJECT_UNAUTHORIZED=0` cannot silently disable certificate verification on
-    requests carrying lead PII. Do not add a flag to re-disable it. The startup line names the
-    active store, and `OUTREACH_REQUIRE_NEON=1` makes a missing `DATABASE_URL` fatal instead of
-    falling back to a SQLite document that may be stale.
+9. **TLS verification and store choice are never left to the ambient environment.** Startup
+     calls `enforceTlsVerification()` (`db.mjs`) before any provider or database connection, so an
+     inherited `NODE_TLS_REJECT_UNAUTHORIZED=0` cannot silently disable certificate verification on
+     requests carrying lead PII. Do not add a flag to re-disable it. The startup line names the
+     active store, and `OUTREACH_REQUIRE_NEON=1` makes a missing `DATABASE_URL` fatal instead of
+     falling back to a SQLite document that may be stale.
+ 10. **ICP agent invariants.** It is **dormant by default** (`icpConfig.enabled=false`) and only
+     runs event-driven off `project-add`/`targeting` — never cron. The **50 credits/day ceiling is
+     enforced through `cost_ledger`**, not an in-memory counter, so it must hold across ticks and
+     runs; every committed provider call writes a ledger row. A qualifying candidate is **never
+     auto-verified** — it lands in `PENDING_REVIEW` for a human to promote/dismiss. The worker
+     callback trusts only a valid **QStash HMAC signature**. Provider/registry **secrets and
+     endpoints come from env, never the DB or the admin panel**, and an unconfigured source must
+     **abstain and refund** (no spend, no fabricated evidence). Do not weaken any of these.
 
 ## 5. Coding conventions
 - Match the existing compact style: no spaces inside `{}`/`()` for short helpers, arrow
@@ -107,3 +122,27 @@ built-in `node:sqlite` and loads nothing external at runtime. Full rule in §5.
 ## 8. Known limits (context, not TODOs)
 Gmail syncing, shared login, email digests, and "Coming soon" integrations need separate
 provider/deployment work and are intentionally unimplemented. Do not fake them.
+
+## 9. ICP Research Agent
+An autonomous, in-app sourcing engine (not a separate service). Flow: a `project-add`/`targeting`
+edit (with the agent enabled) enqueues a run → a QStash **self-rescheduling pump** drains one
+budgeted slice of candidates per tick → each candidate is **discovered** (one budget-guarded search
+seeds domain+name candidates, deduped account-wide) and **evaluated** (routed registries + Exa
+through the tool registry/cost governor → graded evidence → a `Jev + Liquid + rule` ensemble →
+`PENDING_REVIEW` / `Needs-more-evidence` / `Rejected`). Admins review in the account-menu
+**ICP Research Agent → Queue** tab: **Promote** a pending finding into a real lead, or **Dismiss**.
+
+- **Modules** (all pure + `node --test`-covered; wiring lives in `server.mjs`): see §3.
+- **Routes:** `POST /api/icp/worker` (public, QStash-signed, before the session gate);
+  `GET /api/icp/queue`, `POST /api/icp/promote`, `POST /api/icp/dismiss` (session + `requirePost`).
+  Enqueue fires inside `/api/action` after a successful CAS save, and never fails the user's action.
+- **Env keys** (Render dashboard only): `EXA_API_KEY`, `PERPLEXITY_API_KEY`, `LIQUID_API_KEY`
+  (+ `LIQUID_MODEL`, default `d1.2-ultra`), `ABR/ASIC/SAILIS_API_KEY` + `_ENDPOINT`,
+  `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
+  Registries are opt-in: unset key/endpoint/cap ⇒ the source abstains and refunds.
+- **Tables:** `icp_runs`, `icp_candidates` (unique `dedup_key`), `icp_evidence`, `icp_votes`,
+  `icp_findings`, `cost_ledger`, `source_scores`, `icp_tasks` (`db.mjs`). Schema is appended to the
+  base with an explicit `;` separator at both exec points — do not drop it (it breaks boot).
+- **Known limits:** global dedup judges each company once ever; two concurrent runs can briefly
+  overshoot the daily cap (no atomic reserve yet); a live QStash smoke test is still pending.
+  If multi-user auth is ever added, gate the four ICP routes server-side by role/ownership.
