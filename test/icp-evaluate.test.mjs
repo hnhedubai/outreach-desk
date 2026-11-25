@@ -75,7 +75,25 @@ test('evaluate respects the daily budget — stops spending once the cap is hit'
     config: { perSourceCaps: {} }, invoke, governor: createGovernor(), spentToday: 49, sourceUses: {},
     computeJev: () => null, recordEvidence: (e) => ev.push(e),
   });
-  // Only 1 credit left → Exa (cost 2) is skipped; the first affordable registry still runs.
   assert.ok(!res.usedSources.includes('Exa'), 'Exa must be skipped when it cannot be afforded');
   assert.ok(res.spent <= 50, 'never exceeds the 50/day cap: ' + res.spent);
+});
+
+test('evaluate promotes a registry ABN onto the candidate so the rule vote fires', async () => {
+  const invoke = async (name) => {
+    if (name === 'ABR') return { abn: '51824753556', name: 'Apple Inc', state: 'NSW', status: 'Active', found: true };
+    if (name === 'ASIC') throw new Error('not-configured: ASIC_API_KEY');
+    if (name === 'Liquid') return { choices: [{ message: { content: 'fit' } }] };
+    return { url: 'https://x/' + name, claim: 'c' }; // Exa
+  };
+  const cand = { id: 'c9', region: 'AU', name: 'Apple Inc', domain: 'apple.com' }; // no abn to start
+  let finding = null;
+  const res = await evaluate(cand, {
+    config: { confidenceThreshold: 70, perSourceCaps: {} }, invoke, governor: createGovernor(), spentToday: 0, sourceUses: {},
+    computeJev: () => 90, recordFinding: (f) => { finding = f; },
+  });
+  assert.equal(cand.abn, '51824753556'); // carried from the ABR evidence
+  assert.equal(res.votes.rule, 'fit');
+  assert.equal(res.decision, 'PENDING_REVIEW');
+  assert.equal(finding.decision, 'PENDING_REVIEW');
 });

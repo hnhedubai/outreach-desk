@@ -55,10 +55,16 @@ export async function evaluate(candidate, {
     spent += res.credits;
     sourceUses[tool] = (sourceUses[tool] || 0) + 1;
     await recordCost({ runId, tool, units: 1, credits: res.credits, committed: true }); // persist → daily cap is enforced across ticks
+    // A registry hit confirms existence → carry the identifier onto the candidate so ruleVote fires.
+    if (res.data && REGISTRY_TOOLS.has(tool)) {
+      if (!candidate.abn && res.data.abn) candidate.abn = res.data.abn;
+      if (!candidate.acn && res.data.acn) candidate.acn = res.data.acn;
+    }
     const grade = gradeFor(tool, res.data);
     evidence.push({ tool, grade });
     usedSources.push(tool);
-    await recordEvidence({ candidateId: candidate.id, signal: tool, claim: res.data?.claim || '', source: tool, url: res.data?.url || null, grade });
+    const claim = res.data?.claim || (res.data?.abn ? ('ABN ' + res.data.abn + (res.data.status ? ' · ' + res.data.status : '')) : '');
+    await recordEvidence({ candidateId: candidate.id, signal: tool, claim, source: tool, url: res.data?.url || null, grade });
   }
   const jevScore = computeJev ? await computeJev(candidate, config) : null;
   let liquidPayload = null;

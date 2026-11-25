@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -41,4 +41,37 @@ test('HTTP failures surface, and Jev passes through to in-process scoring', asyn
   await assert.rejects(() => invoke('Exa', { query: 'x' }), /HTTP 500/);
   const passthrough = createInvoker({ env: {}, fetchFn: okFetch({}) });
   assert.deepEqual(await passthrough('Jev', { lead: 1 }), { lead: 1 });
+});
+
+const ABR_XML = '<?xml version="1.0"?><ABNSearchResponse><Query/><numberOfRecords>1</numberOfRecords><ListRecords><BusinessName><ABN>51 824 753 556</ABN><EntityName>APPLE INC</EntityName><ASICNumber></ASICNumber><MainTradingName>APPLE</MainTradingName><MainBusinessLocation><LocationState>NSW</LocationState></MainBusinessLocation><ABNStatus>Active</ABNStatus><Score>100</Score></BusinessName></ListRecords></ABNSearchResponse>';
+
+test('parseAbr extracts and normalizes the first record from ABN Lookup XML', () => {
+  const r = parseAbr(ABR_XML);
+  assert.equal(r.abn, '51824753556'); // spaces stripped
+  assert.equal(r.name, 'APPLE INC');
+  assert.equal(r.state, 'NSW');
+  assert.equal(r.status, 'Active');
+  assert.equal(r.count, 1);
+  assert.equal(r.found, true);
+  // Empty result → not found.
+  assert.equal(parseAbr('<ABNSearchResponse><numberOfRecords>0</numberOfRecords></ABNSearchResponse>').found, false);
+});
+
+test('ABR uses the Simple-Protocol GET with the auth GUID and parses XML', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, text: async () => ABR_XML }; };
+  const invoke = createInvoker({ env: { ABR_API_KEY: 'guid-123', ABR_ENDPOINT: 'https://abr.business.gov.au/abrxmlsearch/AbrXmlSearch.asmx' }, fetchFn });
+  const r = await invoke('ABR', { query: 'Apple Inc' });
+  assert.equal(seen.opts.method, 'GET');
+  assert.ok(seen.url.includes('ABRSearchByNameAdvancedSimpleProtocol2017'));
+  assert.ok(seen.url.includes('authenticationGUID=guid-123'));
+  assert.equal(r.abn, '51824753556');
+  assert.equal(r.found, true);
+});
+
+test('ABR without a key or endpoint is not-configured (refunds)', async () => {
+  const noKey = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => noKey('ABR', { query: 'x' }), /not-configured: ABR_API_KEY/);
+  const noUrl = createInvoker({ env: { ABR_API_KEY: 'g' }, fetchFn: okFetch({}) });
+  await assert.rejects(() => noUrl('ABR', { query: 'x' }), /not-configured: ABR_ENDPOINT/);
 });
