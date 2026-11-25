@@ -31,9 +31,10 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
 
     // Queue reads + promotion lifecycle.
     await store.recordIcpFinding({ candidateId: 'c1', confidence: 80, decision: 'PENDING_REVIEW' });
-    const pend = await store.listPendingReviewFindings('ws1');
-    assert.equal(pend.length, 1);
-    assert.equal(pend[0].id, 'c1');
+    await store.recordIcpFinding({ candidateId: 'c3', confidence: 60, decision: 'PENDING_REVIEW' });
+    let pend = await store.listPendingReviewFindings('ws1');
+    assert.equal(pend.length, 2);
+    assert.equal(pend[0].id, 'c1'); // confidence-ordered
     assert.equal(pend[0].confidence, 80);
     assert.equal(pend[0].domain, 'a.com');
     const cand = await store.getIcpCandidate('c1');
@@ -43,6 +44,10 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
     assert.equal(runs.find(r => r.id === 'run1').creditsUsed, 3, 'credits are read from the ledger, not the never-written column');
     assert.equal((await store.getActiveIcpRun('ws1', 'p1', 'h1'))?.id, 'run1', 'a queued run is active → enqueue dedups');
     assert.equal((await store.getIcpFinding('c1'))?.decision, 'PENDING_REVIEW');
+    await store.dismissIcpFinding('c3');
+    pend = await store.listPendingReviewFindings('ws1');
+    assert.equal(pend.length, 1, 'dismissed findings leave the queue');
+    assert.equal(pend[0].id, 'c1');
     await store.markIcpFindingPromoted('c1');
     assert.equal((await store.listPendingReviewFindings('ws1')).length, 0, 'promoted findings leave the queue');
 

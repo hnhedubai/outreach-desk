@@ -721,6 +721,15 @@ function exportAudit(ws,project,from,to,format){
     await store.markIcpFindingPromoted(cand.id);
     send(res,200,{ok:true});return;
   }
+  // Dismiss a pending-review finding (e.g. domain already a lead, or not wanted) so it leaves the queue.
+  if(u.pathname==='/api/icp/dismiss'&&req.method==='POST'){
+    requirePost(req);
+    const input=await body(req,50_000);
+    const cand=await store.getIcpCandidate(String(input.candidateId||'').slice(0,64));
+    if(!cand)throw requestError(404,'Candidate not found.');
+    await store.dismissIcpFinding(cand.id);
+    send(res,200,{ok:true});return;
+  }
   if(u.pathname==='/api/search'){
     requirePost(req);
     const input=await body(req);
