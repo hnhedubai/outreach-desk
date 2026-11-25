@@ -3,10 +3,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {ruleVote, jevVote, liquidVote, gradesFromEvidence, ensemble} from '../icpScore.mjs';
 
-test('ruleVote fits only on a verifiable registry identifier', () => {
+test('ruleVote fits on a registry id and abstains without one', () => {
   assert.equal(ruleVote({ abn: '51824753556' }), 'fit');
   assert.equal(ruleVote({ acn: '608 919 854' }), 'fit');
-  assert.equal(ruleVote({ domain: 'a.com', name: 'A' }), 'no');
+  assert.equal(ruleVote({ domain: 'a.com', name: 'A' }), null); // discovered candidate: no veto
 });
 
 test('jevVote abstains when JEV is unavailable, else gates on the A threshold', () => {

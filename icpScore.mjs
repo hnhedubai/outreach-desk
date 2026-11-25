@@ -9,8 +9,11 @@
 import {confidence} from './icp.mjs';
 
 export function ruleVote(candidate = {}) {
+  // The rule-checker verifies a deterministic registry fact. With no ABN/ACN to check it has no
+  // opinion, so it ABSTAINS (null) rather than vetoing — otherwise every freshly discovered
+  // company (domain+name only) would be permanently blocked from ever reaching review.
   const hasRegistryId = Boolean(candidate.abn || candidate.acn);
-  return hasRegistryId ? 'fit' : 'no';
+  return hasRegistryId ? 'fit' : null;
 }
 
 export function jevVote(score, thresholds = {}) {
