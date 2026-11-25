@@ -31,15 +31,25 @@ export async function publishTick(runId, baseUrl, { fetchFn = fetch, token = pro
 }
 
 // One worker tick: load run, drain a budgeted slice, record cost, self-reschedule if unfinished.
+// A single candidate's failure must not abort the batch or strand the run, and a slice that makes
+// no progress must NOT reschedule (a deterministic error would otherwise retry forever, since
+// failures spend no budget and budgetLeft would never shrink).
 export async function runWorkerTick({ loadRun, loadPending, processOne, recordCost, setStatus, config = {}, publish = publishTick, baseUrl }) {
   const run = await loadRun();
-  if (!run || run.status === 'done') return { processed: 0, done: true };
+  if (!run || run.status === 'done') return { processed: 0, failures: 0, done: true, status: 'done' };
   const pending = await loadPending();
   const slice = planSlice(pending, { budgetRemaining: run.budgetRemaining ?? config.maxCreditsPerDay ?? 0, batchSize: config.batchSize ?? 10 });
-  let processed = 0;
-  for (const item of slice.toProcess) { await processOne(item); await recordCost(1); processed++; }
-  await setStatus?.(slice.done ? 'done' : 'running');
+  let processed = 0, failures = 0;
+  for (const item of slice.toProcess) {
+    try { await processOne(item); await recordCost(1); processed++; }
+    catch { failures++; }
+  }
   const budgetLeft = (run.budgetRemaining ?? 0) - processed;
-  if (!slice.done && budgetLeft > 0) await publish(run.id, baseUrl);
-  return { processed, done: slice.done, budgetLeft };
+  // Only truly done when the queue is empty AND nothing failed — a failed candidate has no
+  // finding, so it stays pending in the DB and must not be silently marked complete.
+  const trulyDone = slice.done && failures === 0;
+  const status = trulyDone ? 'done' : (budgetLeft <= 0 ? 'paused' : (processed === 0 && failures > 0 ? 'error' : 'running'));
+  await setStatus?.(status);
+  if (!trulyDone && budgetLeft > 0 && processed > 0) await publish(run.id, baseUrl);
+  return { processed, failures, done: trulyDone, budgetLeft, status };
 }

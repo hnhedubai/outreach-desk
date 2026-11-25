@@ -38,7 +38,9 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
     assert.equal(pend[0].domain, 'a.com');
     const cand = await store.getIcpCandidate('c1');
     assert.equal(cand.domain, 'a.com');
-    assert.ok((await store.listIcpRuns('ws1')).some(r => r.id === 'run1'));
+    const runs = await store.listIcpRuns('ws1');
+    assert.ok(runs.some(r => r.id === 'run1'));
+    assert.equal(runs.find(r => r.id === 'run1').creditsUsed, 3, 'credits are read from the ledger, not the never-written column');
     assert.equal((await store.getActiveIcpRun('ws1', 'p1', 'h1'))?.id, 'run1', 'a queued run is active → enqueue dedups');
     assert.equal((await store.getIcpFinding('c1'))?.decision, 'PENDING_REVIEW');
     await store.markIcpFindingPromoted('c1');

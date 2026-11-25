@@ -69,3 +69,38 @@ test('runWorkerTick marks done and does not reschedule when queue empties', asyn
   assert.equal(rescheduled, 0);
   assert.equal(res.done, true);
 });
+
+test('runWorkerTick isolates a failing candidate and keeps draining the rest', async () => {
+  let rescheduled = 0, status = null;
+  const processed = [];
+  const res = await runWorkerTick({
+    loadRun: async () => ({id:'r1', status:'running', budgetRemaining: 10}),
+    loadPending: async () => ['a','b','c','d'],
+    processOne: async x => { if (x === 'a') throw new Error('boom'); processed.push(x); },
+    recordCost: async () => {},
+    setStatus: async s => { status = s; },
+    config: {batchSize: 3, maxCreditsPerDay: 50},
+    publish: async () => { rescheduled++; },
+  });
+  assert.equal(res.failures, 1);
+  assert.equal(res.processed, 2); // b,c succeeded; a failed but did not abort the batch
+  assert.equal(status, 'running');
+  assert.equal(rescheduled, 1); // progress was made → continue
+});
+
+test('runWorkerTick halts (no hot-loop) when a whole slice fails and nothing was processed', async () => {
+  let rescheduled = 0, status = null;
+  const res = await runWorkerTick({
+    loadRun: async () => ({id:'r1', status:'running', budgetRemaining: 10}),
+    loadPending: async () => ['a','b'],
+    processOne: async () => { throw new Error('deterministic failure'); },
+    recordCost: async () => {},
+    setStatus: async s => { status = s; },
+    config: {batchSize: 10, maxCreditsPerDay: 50},
+    publish: async () => { rescheduled++; },
+  });
+  assert.equal(res.processed, 0);
+  assert.equal(res.failures, 2);
+  assert.equal(status, 'error');
+  assert.equal(rescheduled, 0, 'must not reschedule when no progress — prevents an infinite retry loop');
+});
