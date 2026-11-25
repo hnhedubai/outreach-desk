@@ -140,8 +140,9 @@ through the tool registry/cost governor → graded evidence → a `Jev + Liquid 
   (+ `LIQUID_MODEL`, default `d1.2-ultra`), `ABR/ASIC/SAILIS_API_KEY` + `_ENDPOINT` (AU registries),
   `OPENCORPORATES_API_KEY` (+ optional `OPENCORPORATES_ENDPOINT`, default `https://api.opencorporates.com/v0.4`)
   for US/CA/EU, `COMPANIES_HOUSE_API_KEY` (UK), `SIRENE_API_KEY` (France), `GBIZINFO_API_KEY` (Japan),
-  `FYLINGS_API_KEY` (pan-African, ~21 markets) and `CIPC_API_KEY` (South Africa, OAuth bearer) — all route
-  national-first with aggregators (Fylings/OC) as fallback, `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
+  `FYLINGS_API_KEY` (pan-African, ~21 markets), `CIPC_API_KEY` (South Africa, OAuth bearer) and `CAC_API_KEY`
+  (Nigeria, bearer via CAC VAS or an integrator base) — all route national-first with aggregators (Fylings/OC)
+  as fallback, `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
   Registries/OC are opt-in: unset key/endpoint/cap ⇒ the source abstains and refunds.
 - **Tables:** `icp_runs`, `icp_candidates` (unique `dedup_key`), `icp_evidence`, `icp_votes`,
   `icp_findings`, `cost_ledger`, `source_scores`, `icp_tasks` (`db.mjs`). Schema is appended to the

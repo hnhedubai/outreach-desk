@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, parseCAC, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -246,4 +246,31 @@ test('CIPC uses a Bearer GET on the search endpoint', async () => {
 test('CIPC without a key is not-configured (refunds)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
   await assert.rejects(() => invoke('CIPC', { query: 'x' }), /not-configured: CIPC_API_KEY/);
+});
+
+const CAC_JSON = { data: [{ rc_number: '200004', approved_name: 'NOMO MICROFINANCE BANK LIMITED', status: 'Active' }] };
+
+test('parseCAC tolerates rc_number/approved_name and rcNumber/companyName shapes', () => {
+  const r = parseCAC(CAC_JSON);
+  assert.equal(r.company_number, '200004');
+  assert.equal(r.name, 'NOMO MICROFINANCE BANK LIMITED');
+  assert.equal(r.jurisdiction, 'ng');
+  assert.equal(r.found, true);
+  assert.equal(parseCAC({ rcNumber: 'RC-1', companyName: 'X' }).company_number, 'RC-1');
+  assert.equal(parseCAC({ data: [] }).found, false);
+});
+
+test('CAC uses a Bearer GET on the search endpoint', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => CAC_JSON }; };
+  const invoke = createInvoker({ env: { CAC_API_KEY: 'nk' }, fetchFn });
+  const r = await invoke('CAC', { query: 'Nomo' });
+  assert.ok(seen.url.includes('/companies/search?'));
+  assert.equal(seen.opts.headers.Authorization, 'Bearer nk');
+  assert.equal(r.company_number, '200004');
+});
+
+test('CAC without a key is not-configured (refunds)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('CAC', { query: 'x' }), /not-configured: CAC_API_KEY/);
 });

@@ -12,6 +12,7 @@ export const TOOL_SPECS = {
   GBIZINFO:  { cost: 1, evidenceType: 'existence', region: 'JP' },
   FYLINGS:   { cost: 1, evidenceType: 'existence' },
   CIPC:      { cost: 1, evidenceType: 'existence', region: 'ZA' },
+  CAC:       { cost: 1, evidenceType: 'existence', region: 'NG' },
   Exa:       { cost: 2, evidenceType: 'signal' },
   Perplexity:{ cost: 1, evidenceType: 'synthesis' },
   LimaData:  { cost: 4, evidenceType: 'contact' },

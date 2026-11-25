@@ -139,6 +139,17 @@ export function parseCIPC(payload) {
   return { count: arr.length, company_number: num, name, status, jurisdiction: 'za', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
 }
 
+// CAC (Nigeria): OAuth/bearer token; JSON company record. Field names differ across the official
+// VAS API and integrators (Mono uses rc_number/approved_name; CAC VAS uses rcNumber), so tolerant.
+export function parseCAC(payload) {
+  const arr = Array.isArray(payload) ? payload : (payload?.data || payload?.companies || payload?.results || payload?.item || ((payload?.rcNumber || payload?.rc_number || payload?.companyName || payload?.approved_name) ? [payload] : []));
+  const first = arr[0] || {};
+  const num = String(first.rcNumber || first.rc_number || first.companyNumber || first.registrationNumber || first.cacNumber || '').trim();
+  const name = first.companyName || first.approved_name || first.name || '';
+  const status = first.status || first.companyStatus || '';
+  return { count: arr.length, company_number: num, name, status, jurisdiction: 'ng', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
@@ -223,6 +234,14 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const cR = await fetchFn(cBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.CIPC_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
         if (!cR || !cR.ok) throw new Error('HTTP ' + (cR && cR.status));
         return parseCIPC(await cR.json());
+      }
+      case 'CAC': {
+        // CAC (Nigeria): bearer token, JSON company search (official VAS or an integrator base URL).
+        if (!env.CAC_API_KEY) throw new Error('not-configured: CAC_API_KEY');
+        const nBase = (env.CAC_ENDPOINT || 'https://api.cac.gov.ng').replace(/\/+$/, '');
+        const nR = await fetchFn(nBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.CAC_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
+        if (!nR || !nR.ok) throw new Error('HTTP ' + (nR && nR.status));
+        return parseCAC(await nR.json());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';
