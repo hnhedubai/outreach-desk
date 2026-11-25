@@ -139,8 +139,8 @@ through the tool registry/cost governor → graded evidence → a `Jev + Liquid 
 - **Env keys** (Render dashboard only): `EXA_API_KEY`, `PERPLEXITY_API_KEY`, `LIQUID_API_KEY`
   (+ `LIQUID_MODEL`, default `d1.2-ultra`), `ABR/ASIC/SAILIS_API_KEY` + `_ENDPOINT` (AU registries),
   `OPENCORPORATES_API_KEY` (+ optional `OPENCORPORATES_ENDPOINT`, default `https://api.opencorporates.com/v0.4`)
-  for US/CA/EU, `COMPANIES_HOUSE_API_KEY` (UK) and `SIRENE_API_KEY` (France) — both route national-first
-  with OC as fallback, `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
+  for US/CA/EU, `COMPANIES_HOUSE_API_KEY` (UK), `SIRENE_API_KEY` (France) and `GBIZINFO_API_KEY` (Japan) — all route
+  national-first with OC as fallback, `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
   Registries/OC are opt-in: unset key/endpoint/cap ⇒ the source abstains and refunds.
 - **Tables:** `icp_runs`, `icp_candidates` (unique `dedup_key`), `icp_evidence`, `icp_votes`,
   `icp_findings`, `cost_ledger`, `source_scores`, `icp_tasks` (`db.mjs`). Schema is appended to the

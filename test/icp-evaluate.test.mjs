@@ -13,6 +13,7 @@ test('routeSources adds the region registries on top of Exa', () => {
   assert.ok(routeSources({ region: 'GB' }).includes('OC') && routeSources({ region: 'FR' }).includes('OC'));
   assert.deepEqual(routeSources({ region: 'GB' }), ['Exa', 'COMPANIES_HOUSE', 'OC']); // national first, OC fallback
   assert.deepEqual(routeSources({ region: 'FR' }), ['Exa', 'SIRENE', 'OC']);
+  assert.deepEqual(routeSources({ region: 'JP' }), ['Exa', 'GBIZINFO', 'OC']);
 });
 
 test('gradeFor marks registries Documented and search Corroborated', () => {
@@ -154,4 +155,23 @@ test('evaluate falls back to OC when the national registry is unconfigured', asy
   assert.ok(res.usedSources.includes('OC'), 'OC runs when SIRENE is unavailable');
   assert.equal(cand.companyNumber, '999999999');
   assert.equal(res.decision, 'PENDING_REVIEW');
+});
+
+test('evaluate runs gBizINFO for a Japan candidate and skips the OC fallback', async () => {
+  const invoke = async (name) => {
+    if (name === 'GBIZINFO') return { company_number: '123456789012', name: 'Acme KK', status: '0', found: true };
+    if (name === 'OC') throw new Error('should-not-run');
+    if (name === 'Liquid') return { choices: [{ message: { content: 'fit' } }] };
+    return { url: 'https://x/' + name, claim: 'c' }; // Exa
+  };
+  const cand = { id: 'cJP', region: 'JP', name: 'Acme KK', domain: 'acme.co.jp' };
+  let finding = null;
+  const res = await evaluate(cand, {
+    config: { confidenceThreshold: 70, perSourceCaps: {} }, invoke, governor: createGovernor(), spentToday: 0, sourceUses: {},
+    computeJev: () => 90, recordFinding: (f) => { finding = f; },
+  });
+  assert.equal(cand.companyNumber, '123456789012');
+  assert.ok(res.usedSources.includes('GBIZINFO') && !res.usedSources.includes('OC'));
+  assert.equal(res.votes.rule, 'fit');
+  assert.equal(finding.decision, 'PENDING_REVIEW');
 });

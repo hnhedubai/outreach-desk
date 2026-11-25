@@ -91,6 +91,20 @@ export function parseSirene(payload) {
   };
 }
 
+// gBizINFO (Japan, METI) returns XML. Element names come from their schema, so this parser is
+// tolerant across the known tag variants; found requires a 12-digit corporate number (法人番号).
+export function parseGbiz(xml) {
+  const s = String(xml || '');
+  const blocks = s.split(/<hojin-info>/i).slice(1);
+  const block = blocks[0] || s;
+  const pick = (...tags) => { for (const t of tags) { const m = block.match(new RegExp('<' + t + '[^>]*>([^<]*)</' + t + '>', 'i')); if (m) return m[1].trim(); } return ''; };
+  const num = pick('kojin-bango', 'houjin-bango', 'corporate-number', '法人番号').replace(/\s+/g, '');
+  const name = pick('hojin-meiji', '主体名', 'hojin-gaiyo-name', 'name');
+  const status = pick('kigyo-jotai', '企業状況', 'status');
+  const count = Number((s.match(/<result-count[^>]*>\s*(\d+)/i) || [])[1] || blocks.length || 0);
+  return { count, company_number: num, name, status, jurisdiction: 'jp', url: '', claim: num ? (name + ' · ' + num) : '', found: /^\d{12}$/.test(num) };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
@@ -149,6 +163,14 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const sR = await fetchFn(sBase + '/unitesLegal?' + new URLSearchParams({ q: sQ, nombre: '1' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.SIRENE_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
         if (!sR || !sR.ok) throw new Error('HTTP ' + (sR && sR.status));
         return parseSirene(await sR.json());
+      }
+      case 'GBIZINFO': {
+        // gBizINFO: HTTP GET with access_token in the query; returns XML.
+        if (!env.GBIZINFO_API_KEY) throw new Error('not-configured: GBIZINFO_API_KEY');
+        const gBase = (env.GBIZINFO_ENDPOINT || 'https://info.gbiz.go.jp/hojin/v2').replace(/\/+$/, '');
+        const gR = await fetchFn(gBase + '/hojin-list?' + new URLSearchParams({ name: input.query || '', access_token: env.GBIZINFO_API_KEY }).toString(), { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+        if (!gR || !gR.ok) throw new Error('HTTP ' + (gR && gR.status));
+        return parseGbiz(await gR.text());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';

@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, ocJurisdiction} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -154,4 +154,32 @@ test('COMPANIES_HOUSE and SIRENE without keys are not-configured (refund)', asyn
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
   await assert.rejects(() => invoke('COMPANIES_HOUSE', { query: 'x' }), /not-configured: COMPANIES_HOUSE_API_KEY/);
   await assert.rejects(() => invoke('SIRENE', { query: 'x' }), /not-configured: SIRENE_API_KEY/);
+});
+
+const GBIZ_XML = '<hojin-list-response><result-count>1</result-count><hojin-info><hojin-gaiyo><kojin-bango>123456789012</kojin-bango><hojin-meiji>ACME KK</hojin-meiji><kigyo-jotai>0</kigyo-jotai></hojin-gaiyo></hojin-info></hojin-list-response>';
+
+test('parseGbiz extracts the 12-digit corporate number from gBizINFO XML', () => {
+  const r = parseGbiz(GBIZ_XML);
+  assert.equal(r.company_number, '123456789012');
+  assert.equal(r.name, 'ACME KK');
+  assert.equal(r.status, '0');
+  assert.equal(r.count, 1);
+  assert.equal(r.found, true);
+  assert.equal(parseGbiz('<hojin-list-response><result-count>0</result-count></hojin-list-response>').found, false);
+});
+
+test('GBIZINFO uses a GET with access_token and parses XML', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, text: async () => GBIZ_XML }; };
+  const invoke = createInvoker({ env: { GBIZINFO_API_KEY: 'tok' }, fetchFn });
+  const r = await invoke('GBIZINFO', { query: 'Acme KK' });
+  assert.equal(seen.opts.method, 'GET');
+  assert.ok(seen.url.includes('/hojin-list?'));
+  assert.ok(seen.url.includes('access_token=tok'));
+  assert.equal(r.company_number, '123456789012');
+});
+
+test('GBIZINFO without a key is not-configured (refunds)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('GBIZINFO', { query: 'x' }), /not-configured: GBIZINFO_API_KEY/);
 });
