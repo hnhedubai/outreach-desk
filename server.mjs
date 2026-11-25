@@ -18,6 +18,7 @@ import {newScheduleId,enqueueQStashDelay,cancelQStashDelay} from './schedule.mjs
 import {verifyQStashSignature,runWorkerTick,publishTick} from './icpPump.mjs';
 import {planEnqueue,promotePayload} from './icpEnqueue.mjs';
 import {evaluate} from './icpEvaluate.mjs';
+import {discover} from './icpDiscover.mjs';
 import {createInvoker} from './icpInvoke.mjs';
 import {createGovernor} from './icpTools.mjs';
 import {defaultIcpConfig} from './icp.mjs';
@@ -453,6 +454,11 @@ function exportAudit(ws,project,from,to,format){
     const invoke=createInvoker();
     const governor=createGovernor({maxCreditsPerDay:config.maxCreditsPerDay});
     const sourceUses=await store.icpSourceUsesToday();let daySpent=spentToday;
+    // Seed the queue once: a fresh run has no candidates until discovery finds them.
+    if((await store.countIcpCandidates(runId))===0){
+      const disc=await discover({runId,workspace:run.workspace,project:run.project,targeting:project?.targeting||{},config,invoke,governor,spentToday:daySpent,insertCandidate:(c)=>store.insertIcpCandidate(c),recordCost:(e)=>store.recordIcpCost(e)}).catch(()=>({seeded:0}));
+      if(disc&&typeof disc.spent==='number')daySpent=disc.spent;
+    }
     const out=await runWorkerTick({
       loadRun:async()=>({id:runId,status:run.status,budgetRemaining}),
       loadPending:()=>store.listPendingIcpCandidates(runId),
