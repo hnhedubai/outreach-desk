@@ -26,6 +26,35 @@ export function parseAbr(xml) {
   };
 }
 
+// Map a candidate region to an OpenCorporates jurisdiction_code (best-effort; blank = global).
+export function ocJurisdiction(region) {
+  const r = String(region || '').toUpperCase();
+  if (!r) return '';
+  const top = r.split('-')[0];
+  if (top === 'UK') return 'gb';
+  if (top === 'EU') return ''; // EU spans many jurisdictions → search globally
+  return top.toLowerCase();
+}
+
+// OpenCorporates returns JSON: {result:{num_results, companies:[{company:{...}}]}}.
+export function parseOC(payload) {
+  const comps = payload?.result?.companies || [];
+  const first = comps[0]?.company || comps[0] || {};
+  const num = String(first.company_number || '').trim();
+  const name = first.name || '';
+  const status = first.status || '';
+  return {
+    count: Number(payload?.result?.num_results || comps.length || 0),
+    company_number: num,
+    name,
+    status,
+    jurisdiction: first.jurisdiction_code || '',
+    url: first.opencorporates_url || '',
+    claim: num ? (name + ' · ' + num + (status ? ' · ' + status : '')) : '',
+    found: comps.length > 0 && !!num,
+  };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
@@ -54,6 +83,17 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const r = await fetchFn(base + '/' + method + '?' + qs.toString(), { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
         if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
         return parseAbr(await r.text());
+      }
+      case 'OC': {
+        // OpenCorporates: JSON GET with api_token; optionally filtered by jurisdiction_code.
+        if (!env.OPENCORPORATES_API_KEY) throw new Error('not-configured: OPENCORPORATES_API_KEY');
+        const base = (env.OPENCORPORATES_ENDPOINT || 'https://api.opencorporates.com/v0.4').replace(/\/+$/, '');
+        const qs = new URLSearchParams({ q: input.query || '', api_token: env.OPENCORPORATES_API_KEY, confirmed_only: 'true' });
+        const jur = ocJurisdiction(input.region);
+        if (jur) qs.set('jurisdiction_code', jur);
+        const r = await fetchFn(base + '/companies/search?' + qs.toString(), { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+        if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+        return parseOC(await r.json());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';

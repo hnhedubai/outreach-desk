@@ -137,9 +137,10 @@ through the tool registry/cost governor → graded evidence → a `Jev + Liquid 
   `GET /api/icp/queue`, `POST /api/icp/promote`, `POST /api/icp/dismiss` (session + `requirePost`).
   Enqueue fires inside `/api/action` after a successful CAS save, and never fails the user's action.
 - **Env keys** (Render dashboard only): `EXA_API_KEY`, `PERPLEXITY_API_KEY`, `LIQUID_API_KEY`
-  (+ `LIQUID_MODEL`, default `d1.2-ultra`), `ABR/ASIC/SAILIS_API_KEY` + `_ENDPOINT`,
-  `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
-  Registries are opt-in: unset key/endpoint/cap ⇒ the source abstains and refunds.
+  (+ `LIQUID_MODEL`, default `d1.2-ultra`), `ABR/ASIC/SAILIS_API_KEY` + `_ENDPOINT` (AU registries),
+  `OPENCORPORATES_API_KEY` (+ optional `OPENCORPORATES_ENDPOINT`, default `https://api.opencorporates.com/v0.4`)
+  for US/CA/UK/EU, `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
+  Registries/OC are opt-in: unset key/endpoint/cap ⇒ the source abstains and refunds.
 - **Tables:** `icp_runs`, `icp_candidates` (unique `dedup_key`), `icp_evidence`, `icp_votes`,
   `icp_findings`, `cost_ledger`, `source_scores`, `icp_tasks` (`db.mjs`). Schema is appended to the
   base with an explicit `;` separator at both exec points — do not drop it (it breaks boot).

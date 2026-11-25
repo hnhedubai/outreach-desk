@@ -9,6 +9,8 @@ test('routeSources adds the region registries on top of Exa', () => {
   const au = routeSources({ region: 'AU' });
   assert.deepEqual(au, ['Exa', 'ABR', 'ASIC']); // generic AU: national registries only, NOT the SA-land registry
   assert.deepEqual(routeSources({ region: 'AU-SA-LAND' }), ['Exa', 'ABR', 'ASIC', 'SAILIS']); // SA land: national + SAILIS
+  assert.deepEqual(routeSources({ region: 'US' }), ['Exa', 'OC']); // US/CA/UK/EU route to OpenCorporates
+  assert.ok(routeSources({ region: 'GB' }).includes('OC') && routeSources({ region: 'FR' }).includes('OC'));
 });
 
 test('gradeFor marks registries Documented and search Corroborated', () => {
@@ -93,6 +95,24 @@ test('evaluate promotes a registry ABN onto the candidate so the rule vote fires
     computeJev: () => 90, recordFinding: (f) => { finding = f; },
   });
   assert.equal(cand.abn, '51824753556'); // carried from the ABR evidence
+  assert.equal(res.votes.rule, 'fit');
+  assert.equal(res.decision, 'PENDING_REVIEW');
+  assert.equal(finding.decision, 'PENDING_REVIEW');
+});
+
+test('evaluate promotes an OpenCorporates company number for a US candidate', async () => {
+  const invoke = async (name) => {
+    if (name === 'OC') return { company_number: '1234-5678', name: 'Acme LLC', status: 'Active', jurisdiction: 'us-de', found: true };
+    if (name === 'Liquid') return { choices: [{ message: { content: 'fit' } }] };
+    return { url: 'https://x/' + name, claim: 'c' }; // Exa
+  };
+  const cand = { id: 'c10', region: 'US', name: 'Acme LLC', domain: 'acme.com' }; // no id to start
+  let finding = null;
+  const res = await evaluate(cand, {
+    config: { confidenceThreshold: 70, perSourceCaps: {} }, invoke, governor: createGovernor(), spentToday: 0, sourceUses: {},
+    computeJev: () => 90, recordFinding: (f) => { finding = f; },
+  });
+  assert.equal(cand.companyNumber, '1234-5678'); // carried from OC evidence
   assert.equal(res.votes.rule, 'fit');
   assert.equal(res.decision, 'PENDING_REVIEW');
   assert.equal(finding.decision, 'PENDING_REVIEW');

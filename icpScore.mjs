@@ -9,10 +9,10 @@
 import {confidence} from './icp.mjs';
 
 export function ruleVote(candidate = {}) {
-  // The rule-checker verifies a deterministic registry fact. With no ABN/ACN to check it has no
-  // opinion, so it ABSTAINS (null) rather than vetoing — otherwise every freshly discovered
-  // company (domain+name only) would be permanently blocked from ever reaching review.
-  const hasRegistryId = Boolean(candidate.abn || candidate.acn);
+  // The rule-checker verifies a deterministic registry identifier (AU ABN/ACN or a foreign company
+  // number). With none to check it ABSTAINS (null) rather than vetoing — otherwise every freshly
+  // discovered company (domain+name only) would be permanently blocked from ever reaching review.
+  const hasRegistryId = Boolean(candidate.abn || candidate.acn || candidate.companyNumber);
   return hasRegistryId ? 'fit' : null;
 }
 

@@ -4,13 +4,17 @@ export const APPROVED_DEAL_TEMPLATES = ['offtake', 'equity', 'EPC'];
 export const BATCH_SIZES = [5, 10, 20, 25];
 export const EVIDENCE_GRADES = ['Documented', 'Corroborated', 'Single-source', 'Inferred', 'Unverified'];
 export const GRADE_WEIGHT = { Documented: 1, Corroborated: 0.85, 'Single-source': 0.6, Inferred: 0.25, Unverified: 0 };
-export const REGISTRY_ROUTING = { AU: ['ABR', 'ASIC'], 'AU-SA-land': ['SAILIS'] };
+export const REGISTRY_ROUTING = {
+  AU: ['ABR', 'ASIC'], 'AU-SA-land': ['SAILIS'],
+  US: ['OC'], CA: ['OC'], GB: ['OC'], UK: ['OC'],
+  FR: ['OC'], DE: ['OC'], NL: ['OC'], ES: ['OC'], IT: ['OC'], IE: ['OC'], SE: ['OC'],
+};
 export const LIQUID_MODEL = 'd1.2-ultra';
 
 export function defaultIcpConfig() {
   return {
     enabled: false, batchSize: 10, maxCreditsPerDay: 50, maxBatchesPerDay: 5, confidenceThreshold: 70,
-    perSourceCaps: { ABR: 0, ASIC: 0, SAILIS: 0, Exa: 10, Perplexity: 1, LimaData: 4, Reoon: 5, Jev: 0, Liquid: 0 },
+    perSourceCaps: { ABR: 0, ASIC: 0, SAILIS: 0, OC: 0, Exa: 10, Perplexity: 1, LimaData: 4, Reoon: 5, Jev: 0, Liquid: 0 },
     registries: REGISTRY_ROUTING, dealTemplates: [...APPROVED_DEAL_TEMPLATES], liquid: { model: LIQUID_MODEL },
   };
 }

@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -74,4 +74,45 @@ test('ABR without a key or endpoint is not-configured (refunds)', async () => {
   await assert.rejects(() => noKey('ABR', { query: 'x' }), /not-configured: ABR_API_KEY/);
   const noUrl = createInvoker({ env: { ABR_API_KEY: 'g' }, fetchFn: okFetch({}) });
   await assert.rejects(() => noUrl('ABR', { query: 'x' }), /not-configured: ABR_ENDPOINT/);
+});
+
+const OC_JSON = { result: { num_results: 1, companies: [{ company: { name: 'ACME LLC', company_number: '1234-5678', jurisdiction_code: 'us-de', status: 'Active', opencorporates_url: 'https://opencorporates.com/companies/us-de/1234-5678' } }] } };
+
+test('ocJurisdiction maps regions to OpenCorporates codes', () => {
+  assert.equal(ocJurisdiction('UK'), 'gb');
+  assert.equal(ocJurisdiction('GB'), 'gb');
+  assert.equal(ocJurisdiction('US-DELAWARE'), 'us');
+  assert.equal(ocJurisdiction('CA'), 'ca');
+  assert.equal(ocJurisdiction('EU'), '');
+  assert.equal(ocJurisdiction(''), '');
+});
+
+test('parseOC extracts the first company and normalizes found', () => {
+  const r = parseOC(OC_JSON);
+  assert.equal(r.company_number, '1234-5678');
+  assert.equal(r.name, 'ACME LLC');
+  assert.equal(r.status, 'Active');
+  assert.equal(r.jurisdiction, 'us-de');
+  assert.equal(r.count, 1);
+  assert.equal(r.found, true);
+  assert.match(r.claim, /ACME LLC · 1234-5678/);
+  assert.equal(parseOC({ result: { num_results: 0, companies: [] } }).found, false);
+});
+
+test('OC uses a JSON GET with api_token + jurisdiction and parses the result', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => OC_JSON }; };
+  const invoke = createInvoker({ env: { OPENCORPORATES_API_KEY: 'tok' }, fetchFn });
+  const r = await invoke('OC', { query: 'Acme', region: 'US' });
+  assert.equal(seen.opts.method, 'GET');
+  assert.ok(seen.url.includes('/companies/search?'));
+  assert.ok(seen.url.includes('api_token=tok'));
+  assert.ok(seen.url.includes('jurisdiction_code=us'));
+  assert.equal(r.company_number, '1234-5678');
+  assert.equal(r.found, true);
+});
+
+test('OC without a key is not-configured (refunds)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('OC', { query: 'x' }), /not-configured: OPENCORPORATES_API_KEY/);
 });

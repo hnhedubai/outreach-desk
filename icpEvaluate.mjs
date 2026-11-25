@@ -7,7 +7,7 @@ import {callTool} from './icpTools.mjs';
 import {ensemble} from './icpScore.mjs';
 import {REGISTRY_ROUTING, LIQUID_MODEL} from './icp.mjs';
 
-const REGISTRY_TOOLS = new Set(['ABR', 'ASIC', 'SAILIS']);
+const REGISTRY_TOOLS = new Set(['ABR', 'ASIC', 'SAILIS', 'OC']);
 
 export function routeSources(candidate = {}, config = {}) {
   const regs = config.registries || REGISTRY_ROUTING;
@@ -59,6 +59,7 @@ export async function evaluate(candidate, {
     if (res.data && REGISTRY_TOOLS.has(tool)) {
       if (!candidate.abn && res.data.abn) candidate.abn = res.data.abn;
       if (!candidate.acn && res.data.acn) candidate.acn = res.data.acn;
+      if (!candidate.companyNumber && res.data.company_number) candidate.companyNumber = res.data.company_number;
     }
     const grade = gradeFor(tool, res.data);
     evidence.push({ tool, grade });
