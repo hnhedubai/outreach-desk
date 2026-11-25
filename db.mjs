@@ -72,6 +72,7 @@ function openSqlite(providedDb,dataDir){
     async dismissIcpFinding(candidateId){db.prepare("UPDATE icp_findings SET decision='Dismissed' WHERE candidate_id=?").run(candidateId);},
     async recordIcpCost(e){db.prepare('INSERT INTO cost_ledger(run_id,tool,units,credits,committed,ts) VALUES (?,?,?,?,?,?)').run(e.runId||'',e.tool||'',e.units||1,e.credits||0,e.committed?1:0,new Date().toISOString());},
     async icpCreditsSpentToday(){const d=new Date().toISOString().slice(0,10);const r=db.prepare('SELECT COALESCE(SUM(credits),0) AS s FROM cost_ledger WHERE substr(ts,1,10)=?').get(d);return r?r.s:0;},
+    async icpSourceUsesToday(){const d=new Date().toISOString().slice(0,10);const rows=db.prepare('SELECT tool,COUNT(*) AS n FROM cost_ledger WHERE substr(ts,1,10)=? AND committed=1 GROUP BY tool').all(d);const o={};for(const r of rows)o[r.tool]=r.n;return o;},
     async close(){if(ownsDb)db.close();},
   };
 }
@@ -154,6 +155,7 @@ async function openPostgres(url){
     async dismissIcpFinding(candidateId){await run("UPDATE icp_findings SET decision='Dismissed' WHERE candidate_id=$1",[candidateId]);},
     async recordIcpCost(e){await run('INSERT INTO cost_ledger(run_id,tool,units,credits,committed,ts) VALUES ($1,$2,$3,$4,$5,$6)',[e.runId||'',e.tool||'',e.units||1,e.credits||0,!!e.committed,new Date().toISOString()]);},
     async icpCreditsSpentToday(){const x=await run("SELECT COALESCE(SUM(credits),0)::int AS s FROM cost_ledger WHERE ts::date = CURRENT_DATE");return x.rows[0]?x.rows[0].s:0;},
+    async icpSourceUsesToday(){const x=await run("SELECT tool, COUNT(*)::int AS n FROM cost_ledger WHERE ts::date = CURRENT_DATE AND committed GROUP BY tool");const o={};for(const r of x.rows)o[r.tool]=r.n;return o;},
     // Bound shutdown so a connection stuck mid-wake cannot hang process exit.
   async close(){await Promise.race([pool.end(),sleep(10_000)]);},
  };

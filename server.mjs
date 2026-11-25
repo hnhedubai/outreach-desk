@@ -452,7 +452,7 @@ function exportAudit(ws,project,from,to,format){
     const project=ws?.projects.find(x=>x.id===run.project);
     const invoke=createInvoker();
     const governor=createGovernor({maxCreditsPerDay:config.maxCreditsPerDay});
-    const sourceUses={};let daySpent=spentToday;
+    const sourceUses=await store.icpSourceUsesToday();let daySpent=spentToday;
     const out=await runWorkerTick({
       loadRun:async()=>({id:runId,status:run.status,budgetRemaining}),
       loadPending:()=>store.listPendingIcpCandidates(runId),

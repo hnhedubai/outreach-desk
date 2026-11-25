@@ -28,6 +28,7 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
     await store.recordIcpCost({ runId: 'run1', tool: 'Exa', units: 1, credits: 2, committed: true });
     await store.recordIcpCost({ runId: 'run1', tool: 'Jev', units: 1, credits: 1, committed: true });
     assert.equal(await store.icpCreditsSpentToday(), 3);
+    assert.deepEqual(await store.icpSourceUsesToday(), { Exa: 1, Jev: 1 }, 'per-source caps count calls per day, not per tick');
 
     // Queue reads + promotion lifecycle.
     await store.recordIcpFinding({ candidateId: 'c1', confidence: 80, decision: 'PENDING_REVIEW' });
