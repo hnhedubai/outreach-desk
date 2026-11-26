@@ -26,6 +26,7 @@ const SOURCES=[
   ['CAC','CAC_API_KEY'],
   ['BRS','BRS_API_KEY'],
   ['RGD','RGD_API_KEY'],
+  ['BRELA','BRELA_API_KEY'],
   ['FYLINGS','FYLINGS_API_KEY'],
   ['OC','OPENCORPORATES_API_KEY'],
   ['Exa','EXA_API_KEY'],

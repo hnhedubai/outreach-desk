@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, parseCAC, parseBRS, parseRGD, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, parseCAC, parseBRS, parseRGD, parseBRELA, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -368,4 +368,31 @@ test('RGD uses a Bearer GET on the search endpoint', async () => {
 test('RGD without a key is not-configured (refunds)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
   await assert.rejects(() => invoke('RGD', { query: 'x' }), /not-configured: RGD/);
+});
+
+const BRELA_JSON = { data: [{ companyNumber: 'BRELA-112233', companyName: 'CRDB BANK', status: 'Active' }] };
+
+test('parseBRELA tolerates list and single-object shapes', () => {
+  const r = parseBRELA(BRELA_JSON);
+  assert.equal(r.company_number, 'BRELA-112233');
+  assert.equal(r.name, 'CRDB BANK');
+  assert.equal(r.jurisdiction, 'tz');
+  assert.equal(r.found, true);
+  assert.equal(parseBRELA({ registrationNumber: 'RN-9', name: 'X' }).company_number, 'RN-9');
+  assert.equal(parseBRELA({ data: [] }).found, false);
+});
+
+test('BRELA uses a Bearer GET on the search endpoint', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => BRELA_JSON }; };
+  const invoke = createInvoker({ env: { BRELA_API_KEY: 'tk' }, fetchFn });
+  const r = await invoke('BRELA', { query: 'CRDB' });
+  assert.ok(seen.url.includes('/companies/search?'));
+  assert.equal(seen.opts.headers.Authorization, 'Bearer tk');
+  assert.equal(r.company_number, 'BRELA-112233');
+});
+
+test('BRELA without a key is not-configured (refunds)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('BRELA', { query: 'x' }), /not-configured: BRELA/);
 });

@@ -7,7 +7,7 @@ import {callTool} from './icpTools.mjs';
 import {ensemble} from './icpScore.mjs';
 import {REGISTRY_ROUTING, LIQUID_MODEL} from './icp.mjs';
 
-const REGISTRY_TOOLS = new Set(['ABR', 'ASIC', 'SAILIS', 'OC', 'COMPANIES_HOUSE', 'SIRENE', 'GBIZINFO', 'FYLINGS', 'CIPC', 'CAC', 'BRS', 'RGD']);
+const REGISTRY_TOOLS = new Set(['ABR', 'ASIC', 'SAILIS', 'OC', 'COMPANIES_HOUSE', 'SIRENE', 'GBIZINFO', 'FYLINGS', 'CIPC', 'CAC', 'BRS', 'RGD', 'BRELA']);
 
 export function routeSources(candidate = {}, config = {}) {
   const regs = config.registries || REGISTRY_ROUTING;

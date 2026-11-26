@@ -192,6 +192,17 @@ export function parseRGD(payload) {
   return { count: arr.length, company_number: num, name, status, jurisdiction: 'gh', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
 }
 
+// Tanzania BRELA (Business Registrations and Licensing Agency): JSON company record. Endpoint/field
+// names vary by the BRELA eSearch/eService portal, so this is tolerant across the known aliases.
+export function parseBRELA(payload) {
+  const arr = Array.isArray(payload) ? payload : (payload?.data || payload?.companies || payload?.results || payload?.item || ((payload?.companyNumber || payload?.registrationNumber || payload?.businessRegistrationNumber || payload?.companyName || payload?.name) ? [payload] : []));
+  const first = arr[0] || {};
+  const num = String(first.companyNumber || first.registrationNumber || first.businessRegistrationNumber || first.brelaNumber || first.crn || first.number || '').trim();
+  const name = first.companyName || first.name || first.businessName || '';
+  const status = first.status || first.companyStatus || first.entityStatus || '';
+  return { count: arr.length, company_number: num, name, status, jurisdiction: 'tz', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
@@ -313,6 +324,14 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const gR = await fetchFn(gBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + gToken }, signal: AbortSignal.timeout(timeoutMs) });
         if (!gR || !gR.ok) throw new Error('HTTP ' + (gR && gR.status));
         return parseRGD(await gR.json());
+      }
+      case 'BRELA': {
+        // Tanzania BRELA: bearer token (BRELA_API_KEY) or OAuth app-credentials (needs BRELA_TOKEN_URL). JSON search.
+        const tToken = await bearer('BRELA');
+        const tBase = (env.BRELA_ENDPOINT || 'https://eserv.brela.go.tz/api').replace(/\/+$/, '');
+        const tR = await fetchFn(tBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + tToken }, signal: AbortSignal.timeout(timeoutMs) });
+        if (!tR || !tR.ok) throw new Error('HTTP ' + (tR && tR.status));
+        return parseBRELA(await tR.json());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';

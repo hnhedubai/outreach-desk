@@ -15,6 +15,7 @@ export const TOOL_SPECS = {
   CAC:       { cost: 1, evidenceType: 'existence', region: 'NG' },
   BRS:       { cost: 1, evidenceType: 'existence', region: 'KE' },
   RGD:       { cost: 1, evidenceType: 'existence', region: 'GH' },
+  BRELA:     { cost: 1, evidenceType: 'existence', region: 'TZ' },
   Exa:       { cost: 2, evidenceType: 'signal' },
   Perplexity:{ cost: 1, evidenceType: 'synthesis' },
   LimaData:  { cost: 4, evidenceType: 'contact' },

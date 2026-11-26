@@ -18,6 +18,7 @@ test('routeSources adds the region registries on top of Exa', () => {
   assert.deepEqual(routeSources({ region: 'NG' }), ['Exa', 'CAC', 'FYLINGS', 'OC']);
   assert.deepEqual(routeSources({ region: 'KE' }), ['Exa', 'BRS', 'FYLINGS', 'OC']);
   assert.deepEqual(routeSources({ region: 'GH' }), ['Exa', 'RGD', 'FYLINGS', 'OC']);
+  assert.deepEqual(routeSources({ region: 'TZ' }), ['Exa', 'BRELA', 'FYLINGS', 'OC']);
 });
 
 test('gradeFor marks registries Documented and search Corroborated', () => {
@@ -269,5 +270,23 @@ test('evaluate runs RGD first for a Ghana candidate and skips both aggregators o
   });
   assert.equal(cand.companyNumber, 'CS-12345');
   assert.ok(res.usedSources.includes('RGD') && !res.usedSources.includes('FYLINGS') && !res.usedSources.includes('OC'));
+  assert.equal(finding.decision, 'PENDING_REVIEW');
+});
+
+test('evaluate runs BRELA first for a Tanzania candidate and skips both aggregators on confirm', async () => {
+  const invoke = async (name) => {
+    if (name === 'BRELA') return { company_number: 'BRELA-112233', name: 'CRDB Bank', status: 'Active', found: true };
+    if (name === 'FYLINGS' || name === 'OC') throw new Error('should-not-run');
+    if (name === 'Liquid') return { choices: [{ message: { content: 'fit' } }] };
+    return { url: 'https://x/' + name, claim: 'c' }; // Exa
+  };
+  const cand = { id: 'cTZ', region: 'TZ', name: 'CRDB Bank', domain: 'crdb.co.tz' };
+  let finding = null;
+  const res = await evaluate(cand, {
+    config: { confidenceThreshold: 70, perSourceCaps: {} }, invoke, governor: createGovernor(), spentToday: 0, sourceUses: {},
+    computeJev: () => 90, recordFinding: (f) => { finding = f; },
+  });
+  assert.equal(cand.companyNumber, 'BRELA-112233');
+  assert.ok(res.usedSources.includes('BRELA') && !res.usedSources.includes('FYLINGS') && !res.usedSources.includes('OC'));
   assert.equal(finding.decision, 'PENDING_REVIEW');
 });
