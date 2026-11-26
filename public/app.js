@@ -37,7 +37,7 @@ function navigate(path){
  onLocationChange();
 }
 const person=ws=>ws.members[0];
-const labelOf=r=>r.page==='lead'?r.lead?.name||'Lead':r.page==='thread'?'':labels[r.page]||({home:'Home',team:'Team',thread:'Thread',dnc:'Do-not-contact',settings:'Settings',usage:'Usage & limits',audit:'Audit export','ai-agents':'AI Agents',apps:'Apps',new:'New project',account:'Account settings',agent:'Agent mode'})[r.page]||'Home';
+const labelOf=r=>r.page==='lead'?r.lead?.name||'Lead':r.page==='thread'?'':labels[r.page]||({home:'Home',team:'Team',thread:'Thread',dnc:'Do-not-contact',settings:'Settings',usage:'Usage & limits',audit:'Audit export','ai-agents':'AI Agents','icp-agent':'ICP Agent',apps:'Apps',new:'New project',account:'Account settings',agent:'Agent mode'})[r.page]||'Home';
 const nav=(name,page,path,active,sub=false)=>'<a class="nav-item '+(active?'active ':'')+(sub?'sub':'')+'" href="'+e(path)+'" title="'+e(name)+'">'+(sub?'':icon(page))+'<span class="nav-name">'+e(name)+'</span></a>';
 const projectNav=(ws,current)=>ws.projects.map(p=>{
  const expanded=current?.id===p.id;
@@ -48,7 +48,7 @@ const projectNav=(ws,current)=>ws.projects.map(p=>{
 function shell(r,body){
  const {ws,p,page}=r,me=person(ws),n=p?todayRows(ws,p).filter(a=>a.assignee===me.id&&!worked(a)).length:0;
  const workspaceMenu=menu==='workspace'?'<div class="dropdown"><div class="nav-label">Workspaces</div>'+state.workspaces.map(w=>btn(w.name,'workspace-select',w.id===ws.id?'active':'',{'data-id':w.id})).join('')+btn('Add workspace','dialog','',{'data-kind':'workspace-add'})+'</div>':'';
-  const accountMenu=menu==='account'?'<div class="dropdown"><div class="nav-label">'+e(me.name)+'</div>'+link('Account settings',go('account'),'')+link('AI Agents',go('ai-agents'),'')+
+  const accountMenu=menu==='account'?'<div class="dropdown"><div class="nav-label">'+e(me.name)+'</div>'+link('Account settings',go('account'),'')+link('AI Agents',go('ai-agents'),'')+(me.role==='Owner'||me.role==='Admin'?link('ICP Agent',go('icp-agent'),''):'')+
  btn('Change password','dialog','',{'data-kind':'password-change'})+btn('Cookie settings','dialog','',{'data-kind':'cookie'})+btn('Sign out','logout','subtle')+'</div>':'';
   const wsItems=[['Home','home'],['Team','team'],['Thread','thread'],['Do-not-contact','dnc'],['Settings','settings'],['Apps','apps']];
  const actions=p&&page!=='agent'?'<button type="button" class="btn notify" data-action="enrichment-menu"><span class="enriched-check" aria-hidden="true">✓</span>Enriched <span>'+p.enrichments.length+'</span></button><a class="btn primary agent-entry" href="'+go('agent',p.id)+'">Agent mode <span class="agent-count">'+n+' mine</span></a>':'';
@@ -84,8 +84,8 @@ function reportUiError(error){
 }
 function render({keepScroll=true,restoreInput}={}){
  if(!state)return;
- try{
-  const r=route();
+  try{
+   const r=route();
   const previous=app.querySelector('.main')?.scrollTop||0,side=app.querySelector('.nav-scroll')?.scrollTop||0;
   let content='';
   if(r.badProject)content=header('Project unavailable','Choose a project from the sidebar.');
@@ -706,8 +706,11 @@ function applyFormat(cmd,value,editor){
    finally{busy=false;if(button.isConnected){button.disabled=false;button.textContent=original;}}
    return;
   }
- if(type==='enrichment-menu'){openDialog('enrichments');return;}
-  const views={'today-channel':'todayChannel','today-pool':'todayPool','analytics-scope':'analyticsScope','analytics-tab':'analyticsSection','apps-filter':'apps','agent-channel':'agentChannel','draft-channel':'draftChannel','new-mode':'newMode','thread-view':'threadView','ai-agents-filter':'aiAgentsFilter'};
+  if(type==='enrichment-menu'){openDialog('enrichments');return;}
+  if(type==='icp-tab'){ui.icpTab=d.value;if(d.value==='queue'){try{ui.icpQueue=await request('/api/icp/queue?workspace='+encodeURIComponent(workspace().id));}catch(error){ui.icpQueue={runs:[],findings:[],error:error.message};}}render();return;}
+  if(type==='icp-promote'){try{await request('/api/icp/promote',{candidateId:d.id});await refresh();ui.icpQueue=await request('/api/icp/queue?workspace='+encodeURIComponent(workspace().id));notify('Promoted to a lead.',false);}catch(error){notify(error.message,true);}render();return;}
+  if(type==='icp-dismiss'){try{await request('/api/icp/dismiss',{candidateId:d.id});ui.icpQueue=await request('/api/icp/queue?workspace='+encodeURIComponent(workspace().id));notify('Dismissed.',false);}catch(error){notify(error.message,true);}render();return;}
+  const views={'today-channel':'todayChannel','today-pool':'todayPool','analytics-scope':'analyticsScope','analytics-tab':'analyticsSection','apps-filter':'apps','agent-channel':'agentChannel','draft-channel':'draftChannel','new-mode':'newMode','thread-view':'threadView','icp-tab':'icpTab','ai-agents-filter':'aiAgentsFilter'};
    if(views[type]){ui[views[type]]=d.value;if(type.startsWith('today-'))ui.todayPage=0;if(type==='agent-channel')ui.agentId='';render({keepScroll:type!=='thread-view'});return;}
    if(type==='thread-folder'){ui.threadFolder=d.value;render();return;}
    if(type==='thread-select'){ui.threadId=d.id;render();return;}
@@ -991,8 +994,12 @@ async function onSubmit(event){
    }catch(error){notify(error.message,true);}
    return;
   }
- const r=route();
- if(kind==='audit'){
+  if(kind==='icp-config'){
+    const config={enabled:isChecked(data,'enabled'),batchSize:Number(data.batchSize),maxCreditsPerDay:Number(data.maxCreditsPerDay),confidenceThreshold:Number(data.confidenceThreshold),dealTemplates:String(data.dealTemplates||'').split(',').filter(Boolean),liquid:{model:data.liquidModel||''}};
+    await action('icp-config-update',{config},{message:'ICP config saved.'});return;
+  }
+  const r=route();
+  if(kind==='audit'){
   if(data.from&&data.to&&data.from>data.to){notify('The start date must be before the end date.',true);return;}
   const q=new URLSearchParams({workspace:r.ws.id,project:data.project,from:data.from,to:data.to,format:data.format});
   const a=document.createElement('a');a.href='/api/audit?'+q;a.download='outreach-audit.'+data.format;a.click();return;

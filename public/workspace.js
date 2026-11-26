@@ -238,6 +238,28 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
   card('Fullest project',fullest?'<strong>'+e(fullest.name)+' · '+fullest.leads.length+' / '+fullest.maxLeads+'</strong><div class="row-gap">'+bar(fullest.leads.length/fullest.maxLeads*100)+'</div>':empty('No projects yet.'))+'</div>'+
   '<div class="row-gap">'+card('Leads per project',ws.projects.map(p=>'<div class="meter-row"><strong>'+e(p.name)+'</strong>'+bar(p.leads.length/p.maxLeads*100)+'<span>'+p.leads.length+'</span></div>').join('')||empty('No projects yet.'))+'</div>';
  }
+  if(page==='icp-agent'){
+   const c=ws.icpConfig||{};
+   const tab=ui.icpTab||'config';
+   const configForm=card('Autonomy & budget',form('icp-config',
+     '<label class="check">'+check('enabled',c.enabled)+'<span> Enable the ICP Research Agent (runs invisibly on project changes)</span></label>'+
+     '<label>Batch size'+select('batchSize',[['5',5],['10',10],['20',20],['25',25]],c.batchSize??10)+'</label>'+
+     '<label>Max credits/day<input type="number" name="maxCreditsPerDay" min="1" max="50" value="'+(c.maxCreditsPerDay??50)+'"></label>'+
+     '<label>Confidence threshold (matures over time)<input type="number" name="confidenceThreshold" min="0" max="100" value="'+(c.confidenceThreshold??70)+'"></label>'+
+     '<input type="hidden" name="dealTemplates" value="'+e((c.dealTemplates||[]).join(','))+'">'+
+     '<input type="hidden" name="liquidModel" value="'+e((c.liquid&&c.liquid.model)||'')+'">','Save ICP config'));
+    const docs=card('Documentation',icpDocsHtml(ui));
+    const adapters=card('Registry & provider adapters',icpAdaptersHtml());
+    const q=ui.icpQueue||{};
+    const runs=q.runs||[];
+    const findings=q.findings||[];
+    const runsTable=table(['Run','Project','Status','Credits','Updated'],runs.length?runs.map(r=>tr([e(String(r.id).slice(0,8)),e(r.project||''),e(r.status||''),e(String(r.creditsUsed??0)),e(date(r.updatedAt,ws.timezone))])):[blankRow(5,'No runs yet. A run starts when a project is created or its targeting changes (agent enabled).')]);
+    const findTable=table(['Candidate','Domain','Region','Confidence',''],findings.length?findings.map(f=>tr([e(f.name||f.domain||''),e(f.domain||''),e(f.region||''),e(String(f.confidence??'')),btn('Promote to lead','icp-promote','subtle',{'data-id':f.id})+' '+btn('Dismiss','icp-dismiss','subtle',{'data-id':f.id})])):[blankRow(5,'Nothing awaiting review.')]);
+    const queue=(q.error?note('Could not load the queue: '+e(q.error)):'')+note('Runs are logged automatically. Findings that clear the confidence bar land here for a human to promote — nothing is added to a project without your action.')+card('Runs',runsTable)+card('Pending review',findTable);
+    return header('ICP Research Agent','Configure the autonomous sourcing engine and read how it behaves.')+
+      '<div class="filters">'+btn('Config','icp-tab',tab==='config'?'active':'',{'data-value':'config'})+btn('Queue','icp-tab',tab==='queue'?'active':'',{'data-value':'queue'})+btn('Adapters','icp-tab',tab==='adapters'?'active':'',{'data-value':'adapters'})+btn('Docs','icp-tab',tab==='docs'?'active':'',{'data-value':'docs'})+'</div>'+
+      (tab==='docs'?docs:tab==='queue'?queue:tab==='adapters'?adapters:configForm);
+  }
   if(page==='audit')body=header('Audit export','Download outreach and suppression events for a date range. Contact identifiers are hashed.')+
    '<div class="narrow">'+card('New export',form('audit','<div class="field-row">'+field('From','from','',{type:'date'})+field('To','to',day(ws.timezone),{type:'date'})+'</div><label>Project'+select('project',[['All projects',''],...ws.projects.map(p=>[p.name,p.id])],'')+'</label><label>Format'+select('format',[['CSV','csv'],['JSONL','jsonl']],'csv')+'</label>','Download export'))+'</div>';
   if(page==='ai-agents'){
@@ -247,13 +269,63 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
    const groups=AI_AGENTS_GROUPS.filter(g=>filter==='all'||g.category===filter)
      .map(g=>({title:g.title,items:g.items.filter(it=>!q||it.toLowerCase().includes(q))})).filter(g=>g.items.length);
    const chip=(v,label)=>btn(label,'ai-agents-filter',filter===v?'active':'',{'data-value':v});
-   const cards=groups.length?groups.map(g=>card(g.title,'<div class="stack" style="display:flex;flex-wrap:wrap;gap:8px">'+g.items.map(it=>'<span class="pill">'+e(it)+'</span>').join('')+'</div>')).join(''):empty('No agents match your search.');
+   const cards=groups.length?groups.map(g=>card(g.title,'<div class="stack" style="display:flex;flex-wrap:wrap;gap:8px">'+g.items.map(it=>it==='ICP Research Agent'?'<a class="pill" href="'+go('icp-agent')+'" title="Open the ICP Research Agent study">'+e(it)+'</a>':'<span class="pill">'+e(it)+'</span>').join('')+'</div>')).join(''):empty('No agents match your search.');
    body=header('AI Agents','The Vitalise AI Agents library — '+total+' agents across '+AI_AGENTS_GROUPS.length+' capabilities, searchable and filterable.')+
     '<div class="search" style="margin-bottom:12px"><input type="search" placeholder="Search agents, e.g. enrichment or follow-up." aria-label="Search agents" data-input="aiAgentsQuery" value="'+e(ui.aiAgentsQuery||'')+'"></div>'+
     '<div class="filters">'+chip('all','All')+chip('research','Research & data')+chip('outreach','Messaging & outreach')+chip('sales','Sales execution')+chip('operations','Operations')+'</div>'+
     '<div class="stack">'+cards+'</div>';
   }
   return tabs(settingsTabs,page,k=>go(k))+body;
+}
+
+// Searchable documentation hub for the ICP Research Agent (single source of truth).
+function icpDocsHtml(ui={}){
+  const q=(ui.icpDocsQuery||'').trim().toLowerCase();
+  const docs=[
+    ['Overview','The agent turns a registered project brief into an evidence-backed shortlist of ideal counterparties, running in batches.'],
+    ['How it runs','Event-driven off project-add / targeting edits via a QStash self-rescheduling pump — no cron. Dormant until the Config tab enables it (icpConfig.enabled).'],
+    ['Discovery','Each fresh run makes one budget-guarded search to seed candidate companies (domain + name), deduped account-wide, then judges them one slice per tick.'],
+    ['Evidence discipline','Registration proves existence only; never infer rights or ownership; grade every claim; never fabricate contacts (mark "not publicly listed").'],
+    ['Deal-type templates','offtake, equity, EPC — each derives a different "ideal counterparty"; the deal type is chosen at registration.'],
+    ['Config & caps','Batch size (5/10/20/25), a hard 50 credits/day ceiling enforced through the cost ledger, per-source caps counted per day, and a calibratable confidence threshold.'],
+    ['Registries','AU → ABR/ASIC + SAILIS (SA land). UK → Companies House, France → SIRENE, Japan → gBizINFO, South Africa → CIPC, Nigeria → CAC, Kenya → BRS, Ghana → RGD, Tanzania → BRELA (national-first, aggregators as fallback). Africa (~21 markets) → Fylings, then OC. US / Canada / rest of EU → OpenCorporates. Opt-in: a source runs only when its env key, endpoint and per-source cap are set; otherwise it abstains and refunds.'],
+    ['Verification','An ensemble vote of Jev + Liquid + a deterministic rule-checker; confidence = agreement × evidence grade. Voters abstain when unavailable, so a missing source never fabricates a vote.'],
+    ['Findings & review','A qualifying candidate lands in PENDING_REVIEW — never auto-verified. In the Queue tab an admin Promotes it to a real lead or Dismisses it.'],
+    ['Environment keys','EXA_API_KEY, PERPLEXITY_API_KEY, LIQUID_API_KEY (+ LIQUID_MODEL, default d1.2-ultra), ABR/ASIC/SAILIS _API_KEY + _ENDPOINT, TYPESAFE_API_KEY (Jev), QSTASH_TOKEN + QSTASH_CURRENT/NEXT_SIGNING_KEY. Secrets live in env/Render only — never the DB or this panel.'],
+    ['Known limits','Global dedup means each company is judged once ever; two runs ticking at the same moment can briefly overshoot the daily cap; a live QStash smoke test is still pending.'],
+    ['Audit & export','Every action writes an append-only audit row; exportable as CSV.'],
+    ['Inbound API (v2)','REST/MCP intake with an API-key handshake — planned, not yet enabled.'],
+  ];
+  const match=docs.filter(d=>!q||(d[0]+' '+d[1]).toLowerCase().includes(q));
+  return '<div class="search" style="margin-bottom:12px"><input type="search" placeholder="Search documentation" aria-label="Search documentation" data-input="icpDocsQuery" value="'+e(ui.icpDocsQuery||'')+'"></div>'+
+    (match.length?'<div class="stack">'+match.map(d=>'<div class="icp-doc"><strong>'+e(d[0])+'</strong><p class="muted small">'+e(d[1])+'</p></div>').join('')+'</div>':empty('No docs match your search.'));
+}
+
+// Setup reference for every registry/provider adapter: env keys, register/endpoint URL, and how to
+// get it. Rendered in the ICP admin panel's Adapters tab so the operator can wire keys + caps later.
+function icpAdaptersHtml(){
+  const rows=[
+    ['Exa','EXA_API_KEY','https://api.exa.ai','Key from the Exa dashboard; used for candidate discovery + signal sourcing.','live-verified'],
+    ['Jev (TypeSafe)','TYPESAFE_API_KEY · TYPESAFE_MODEL','https://api.typesafe.ai','Already used by the app for lead scoring; model default jev-latest.','configured'],
+    ['Liquid','LIQUID_API_KEY · LIQUID_MODEL · LIQUID_BASE_URL','https://api.liquid.ai','Second reasoning voter; model d1.2-ultra. Env key only.','docs-only'],
+    ['ABR (AU)','ABR_API_KEY · ABR_ENDPOINT','https://abr.business.gov.au/abrxmlsearch/AbrXmlSearch.asmx','Apply for ABN Lookup Web Services (https://abr.business.gov.au/Documentation/WebServiceRegistration) → email → API token (GUID). XML Simple Protocol.','docs-only'],
+    ['ASIC (AU)','ASIC_API_KEY · ASIC_ENDPOINT','https://api.asic.gov.au','Paid ASIC portal key (https://www.asic.gov.au/online-services/asic-portals/asic-portal-keys). Generic placeholder — needs a real endpoint + adapter.','placeholder'],
+    ['SAILIS (AU-SA land)','SAILIS_API_KEY · SAILIS_ENDPOINT','https://www.landservices.com.au/products-and-services/product-api/','Land Services SA licensed product API. Generic placeholder.','placeholder'],
+    ['Companies House (UK)','COMPANIES_HOUSE_API_KEY','https://api.company-information.service.gov.uk','Free API key from https://developer.company-information.service.gov.uk. Basic auth.','docs-only'],
+    ['SIRENE (FR)','SIRENE_API_KEY or SIRENE_APP_KEY + SIRENE_APP_SECRET','https://api.insee.fr/entreprises/sirene/V3.11','INSEE app key + secret (OAuth token at https://api.insee.fr/token).','docs-only'],
+    ['gBizINFO (JP)','GBIZINFO_API_KEY','https://info.gbiz.go.jp/hojin/v2','Apply on gBizINFO (API利用申請) → confirmation email → API token. Free; XML.','docs-only'],
+    ['OpenCorporates (global)','OPENCORPORATES_API_KEY','https://api.opencorporates.com/v0.4','Token from opencorporates.com; the search endpoint needs search entitlement.','docs-only'],
+    ['Fylings (Africa ~21)','FYLINGS_API_KEY','https://www.fylings.com/api','Free Bearer key (~100/mo) from the Fylings dashboard. Pan-African aggregator.','docs-only'],
+    ['CIPC (ZA)','CIPC_API_KEY or CIPC_APP_KEY + CIPC_APP_SECRET + CIPC_TOKEN_URL','https://api.cipc.co.za','OAuth2 via https://developer.cipc.co.za.','docs-only'],
+    ['CAC (NG)','CAC_API_KEY (+ CAC_ENDPOINT / CAC_TOKEN_URL)','https://api.cac.gov.ng','Official CAC VAS or an integrator (e.g. Mono, FastCAC). Endpoint varies by provider.','docs-only'],
+    ['BRS (KE)','BRS_API_KEY (+ BRS_ENDPOINT / BRS_TOKEN_URL)','https://brs.ecitizen.go.ke','No confirmed free public API — portal/reseller access.','uncertain'],
+    ['RGD (GH)','RGD_API_KEY (+ RGD_ENDPOINT / RGD_TOKEN_URL)','https://orc.gov.gh','No confirmed free public API — portal/reseller access.','uncertain'],
+    ['BRELA (TZ)','BRELA_API_KEY (+ BRELA_ENDPOINT / BRELA_TOKEN_URL)','https://www.brela.go.tz','No confirmed free public API — portal/reseller access.','uncertain'],
+  ];
+  const code=s=>'<code class="small">'+e(s)+'</code>';
+  const body=rows.map(r=>tr(['<strong>'+e(r[0])+'</strong>',code(r[1]),code(r[2]),e(r[3])+' <span class="pill">'+e(r[4])+'</span>']));
+  return note('Add each adapter’s env keys to your local .env (for npm run icp:probe) or to Render, then raise its per-source cap above 0 in the Config tab. Run npm run icp:probe to make one live call per configured source. Status: docs-only = built from provider docs, not yet live-verified; placeholder/uncertain = no confirmed public API.')+
+    table(['Adapter','Env keys','Endpoint / register','How to get · status'],body);
 }
 
 

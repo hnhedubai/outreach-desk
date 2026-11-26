@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';
-import {createHash,createHmac} from 'node:crypto';
+import {createHash,createHmac,randomUUID} from 'node:crypto';
 import {readFile,mkdir} from 'node:fs/promises';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -15,6 +15,13 @@ import {createMailServer} from './mail-server.mjs';
 import {sendConfigured,sendViaRelay} from './mail-send.mjs';
 import {newTrackingToken,trackingBaseUrl,trackingPixel,wrapLinks,wrapTextLinks,safeRedirectTarget,clientIp,lookupLocation} from './tracking.mjs';
 import {newScheduleId,enqueueQStashDelay,cancelQStashDelay} from './schedule.mjs';
+import {verifyQStashSignature,runWorkerTick,publishTick} from './icpPump.mjs';
+import {planEnqueue,promotePayload} from './icpEnqueue.mjs';
+import {evaluate} from './icpEvaluate.mjs';
+import {discover} from './icpDiscover.mjs';
+import {createInvoker} from './icpInvoke.mjs';
+import {createGovernor} from './icpTools.mjs';
+import {defaultIcpConfig} from './icp.mjs';
 import {authUsername,clearSessions,createSession,destroySession,ensureAuth,ensureAdminPassword,initSessions,readAuth,sessionFrom,setPassword,verifyPassword} from './auth.mjs';
 export function classifyStreamError(error,req){
  if(error&&error.status)return {status:error.status,message:error.message};
@@ -419,6 +426,54 @@ function exportAudit(ws,project,from,to,format){
     if(status==='failed')throw requestError(502,'Scheduled send failed: '+err);
     send(res,200,{ok:true,sent:true});return;
   }
+  // Public ICP worker callback: QStash POSTs {runId} here. Verifies the QStash signature,
+  // drains one budgeted slice of the run's pending candidates, records judgements, and
+  // self-reschedules the next tick while work + daily budget remain. No session (QStash).
+  if(u.pathname==='/api/icp/worker'&&req.method==='POST'){
+    const sig=String(req.headers['upstash-signature']||'');
+    const keys=[process.env.QSTASH_CURRENT_SIGNING_KEY,process.env.QSTASH_NEXT_SIGNING_KEY].filter(Boolean);
+    if(!sig||!keys.length)throw requestError(401,'Missing or unconfigured QStash signature.');
+    const raw=await new Promise((resolve,reject)=>{
+      const chunks=[];let size=0;
+      req.on('data',c=>{size+=c.length;if(size>200_000){req.resume();reject(requestError(413,'Body too large.'));}else chunks.push(c);});
+      req.on('end',()=>resolve(Buffer.concat(chunks).toString('utf8')));
+      req.on('error',reject);
+    });
+    if(!verifyQStashSignature(raw,sig,keys))throw requestError(401,'Invalid QStash signature.');
+    let input;try{input=JSON.parse(raw);}catch{throw requestError(400,'Invalid JSON body.');}
+    const runId=String(input.runId||'').slice(0,64);
+    if(!runId)throw requestError(400,'Missing runId.');
+    const run=await store.getIcpRun(runId);
+    if(!run||run.status==='done'){send(res,200,{ok:true,skipped:'no-work'});return;}
+    const state=await load();
+    const ws=state.workspaces.find(w=>w.id===run.workspace);
+    const config=ws?.icpConfig||defaultIcpConfig();
+    const spentToday=await store.icpCreditsSpentToday();
+    const budgetRemaining=Math.max(0,(Number(config.maxCreditsPerDay)||50)-spentToday);
+    const project=ws?.projects.find(x=>x.id===run.project);
+    const invoke=createInvoker();
+    const governor=createGovernor({maxCreditsPerDay:config.maxCreditsPerDay});
+    const sourceUses=await store.icpSourceUsesToday();let daySpent=spentToday;
+    // Seed the queue once: a fresh run has no candidates until discovery finds them.
+    if((await store.countIcpCandidates(runId))===0){
+      const disc=await discover({runId,workspace:run.workspace,project:run.project,targeting:project?.targeting||{},config,invoke,governor,spentToday:daySpent,insertCandidate:(c)=>store.insertIcpCandidate(c),recordCost:(e)=>store.recordIcpCost(e)}).catch(()=>({seeded:0}));
+      if(disc&&typeof disc.spent==='number')daySpent=disc.spent;
+    }
+    const out=await runWorkerTick({
+      loadRun:async()=>({id:runId,status:run.status,budgetRemaining}),
+      loadPending:()=>store.listPendingIcpCandidates(runId),
+      processOne:async(c)=>{const res=await evaluate(c,{runId,config,invoke,governor,spentToday:daySpent,sourceUses,
+        computeJev:async(cand)=>{if(!jevAvailable()||!project)return null;try{const {request,basis,lead}=jevInput(project,{name:cand.name,domain:cand.domain,country:cand.region,description:cand.entity||''});const r=await scoreWithJev({request,basis,lead});return Math.round((r.score/4)*100);}catch{return null;}},
+        buildLiquidMessages:(cand)=>[{role:'user',content:'Company: '+(cand.name||cand.domain||'')+'. Region: '+(cand.region||'')+'. Is this a fit for the ICP? Reply verdict fit or no.'}],
+        hasFinding:(id)=>store.getIcpFinding(id),
+        recordEvidence:(e)=>store.recordIcpEvidence(e),recordVote:(v)=>store.recordIcpVote(v),recordFinding:(f)=>store.recordIcpFinding(f),recordCost:(e)=>store.recordIcpCost(e)});daySpent=res.spent;return res;},
+      recordCost:async()=>{},
+      setStatus:(s)=>store.updateIcpRunStatus(runId,s),
+      config,
+      baseUrl:trackingBaseUrl(req).replace(/\/+$/,''),
+    });
+    send(res,200,{ok:true,...out});return;
+  }
   const session=sessionFrom(req);
   if(!session){send(res,401,{error:'Please log in.'});return;}
   if(u.pathname==='/api/auth/logout'){
@@ -626,7 +681,60 @@ function exportAudit(ws,project,from,to,format){
     await verifyPendingDomains(state);
     const previous=state.revision;state.revision++;
     if(!(await store.save(state.revision,encodeState(state),previous))){send(res,409,{error:'The workspace changed. Refresh and try again.'});return;}
+    // ICP agent: a registration action with the agent enabled starts a background run.
+    // Dormant unless ws.icpConfig.enabled; never fails the user's action if QStash is absent.
+    if(input.type==='project-add'||input.type==='targeting'){
+      try{
+        const iws=state.workspaces.find(w=>w.id===(input.input?.workspace||state.active));
+        const pid=input.type==='project-add'?result?.project:input.input?.project;
+        const ip=iws?.projects.find(x=>x.id===pid);
+        const plan=planEnqueue({type:input.type,workspace:iws,project:ip});
+        if(plan){
+          const existing=await store.getActiveIcpRun(plan.workspaceId,plan.projectId,plan.criteriaHash);
+          if(!existing){
+            const runId=randomUUID();
+            await store.createIcpRun({id:runId,workspace:plan.workspaceId,project:plan.projectId,criteriaHash:plan.criteriaHash,status:'queued'});
+            await publishTick(runId,trackingBaseUrl(req).replace(/\/+$/,'')).catch(async()=>{try{await store.updateIcpRunStatus(runId,'idle');}catch{}});
+          }
+        }
+      }catch{}
+    }
     send(res,200,stateResponse(state,result));return;
+  }
+  // ICP admin queue: list runs + pending-review findings for a workspace.
+  if(u.pathname==='/api/icp/queue'&&req.method==='GET'){
+    const state=await load();
+    const ws=state.workspaces.find(w=>w.id===String(u.searchParams.get('workspace')||''))||state.workspaces[0];
+    if(!ws){send(res,200,{runs:[],findings:[]});return;}
+    send(res,200,{runs:await store.listIcpRuns(ws.id),findings:await store.listPendingReviewFindings(ws.id)});return;
+  }
+  // Promote a pending-review ICP finding into a real lead. Domain-duplicate and lead-cap guards
+  // live in lead-add and surface as normal errors; a rejected promote leaves the finding queued.
+  if(u.pathname==='/api/icp/promote'&&req.method==='POST'){
+    requirePost(req);
+    const input=await body(req,50_000);
+    const cand=await store.getIcpCandidate(String(input.candidateId||'').slice(0,64));
+    if(!cand)throw requestError(404,'Candidate not found.');
+    let saved=false;
+    for(let attempt=0;attempt<4&&!saved;attempt++){
+      const state=await load();
+      perform(state,'lead-add',promotePayload(cand));
+      reconcileAssignments(state);
+      const previous=state.revision;state.revision++;
+      saved=await store.save(state.revision,encodeState(state),previous);
+      if(!saved&&attempt===3)throw requestError(409,'Concurrent write conflict. Please retry.');
+    }
+    await store.markIcpFindingPromoted(cand.id);
+    send(res,200,{ok:true});return;
+  }
+  // Dismiss a pending-review finding (e.g. domain already a lead, or not wanted) so it leaves the queue.
+  if(u.pathname==='/api/icp/dismiss'&&req.method==='POST'){
+    requirePost(req);
+    const input=await body(req,50_000);
+    const cand=await store.getIcpCandidate(String(input.candidateId||'').slice(0,64));
+    if(!cand)throw requestError(404,'Candidate not found.');
+    await store.dismissIcpFinding(cand.id);
+    send(res,200,{ok:true});return;
   }
   if(u.pathname==='/api/search'){
     requirePost(req);

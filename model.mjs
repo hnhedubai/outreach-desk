@@ -9,6 +9,7 @@ import {contactAllowed,handleKey,isSuppressed,suppressionKind} from './public/el
 import {sanitizeHtml,htmlToText} from './public/sanitize.js';
 import {normalizeDesignation} from './designation.mjs';
 import {threadAction} from './thread.mjs';
+import {defaultIcpConfig,validateIcpConfig} from './icp.mjs';
 
 export const CHANNELS=['Call','Email','Instagram','LinkedIn','SMS','WhatsApp'];
 export const MARKS=['Attempted','Replied','Opt-out','Bounce','Invalid handle'];
@@ -139,7 +140,7 @@ export function ensureThreads(ws){
 }
 export function createState(){
   const owner={id:'owner',name:'Mubashir',email:'',role:'Owner',phone:'',timezone:'Asia/Dubai',status:'Active'};
-  const workspace={id:'grynh2',name:'grynh2',timezone:'Asia/Dubai',members:[owner],projects:[],suppressions:[],audit:[],exports:[],cookie:'',searches:0,threads:[]};
+  const workspace={id:'grynh2',name:'grynh2',timezone:'Asia/Dubai',members:[owner],projects:[],suppressions:[],audit:[],exports:[],cookie:'',searches:0,threads:[],icpConfig:defaultIcpConfig()};
   const p=makeProject({name:'Wind-Solar-Outreach',website:'grynh2.com',offer:'Investment introductions and partnerships for wind and solar projects.',ideal:'Owners and developers of wind and solar assets seeking investment, joint ventures, co-development, or project sales.'},workspace.members);
   p.id='wind-solar-outreach';
   for(const [name,domain,country,person,profile] of seeded){
@@ -475,6 +476,7 @@ export function perform(state,type,input={}){
   ensureThreads(ws);
   if(type.startsWith('thread-'))return threadAction(ws,type,input);
   if(type==='workspace-select'){state.active=ws.id;return {};}
+  if(type==='icp-config-update'){ws.icpConfig=validateIcpConfig(input.config||input);audit(ws,null,'ICP config updated');return {config:ws.icpConfig};}
   const p=input.project?byId(ws.projects,input.project,'Project unavailable.'):null;
   const l=input.lead&&p?byId(p.leads,input.lead,'Lead unavailable.'):null;
   const project=()=>p||invalid('Select a project.');
@@ -489,7 +491,7 @@ export function perform(state,type,input={}){
       const email=normalizeEmail(isRecord(inv)?inv.email:inv);if(!email||members.some(m=>m.email===email))continue;
       members.push({id:id(),name:email.split('@')[0],email,role:isRecord(inv)&&inv.role==='Admin'?'Admin':'Agent',status:'Pending'});
     }
-    state.workspaces.push({id:key,name,timezone:ws.timezone,members,projects:[],suppressions:[],audit:[],exports:[],cookie:'',searches:0,threads:[]});
+    state.workspaces.push({id:key,name,timezone:ws.timezone,members,projects:[],suppressions:[],audit:[],exports:[],cookie:'',searches:0,threads:[],icpConfig:defaultIcpConfig()});
     state.active=key;return {workspace:key};
   }
   if(type==='workspace-settings'||type==='account'){
