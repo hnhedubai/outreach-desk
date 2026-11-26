@@ -48,7 +48,7 @@ const projectNav=(ws,current)=>ws.projects.map(p=>{
 function shell(r,body){
  const {ws,p,page}=r,me=person(ws),n=p?todayRows(ws,p).filter(a=>a.assignee===me.id&&!worked(a)).length:0;
  const workspaceMenu=menu==='workspace'?'<div class="dropdown"><div class="nav-label">Workspaces</div>'+state.workspaces.map(w=>btn(w.name,'workspace-select',w.id===ws.id?'active':'',{'data-id':w.id})).join('')+btn('Add workspace','dialog','',{'data-kind':'workspace-add'})+'</div>':'';
- const accountMenu=menu==='account'?'<div class="dropdown"><div class="nav-label">'+e(me.name)+'</div>'+link('Account settings',go('account'),'')+
+  const accountMenu=menu==='account'?'<div class="dropdown"><div class="nav-label">'+e(me.name)+'</div>'+link('Account settings',go('account'),'')+link('AI Agents',go('ai-agents'),'')+
  btn('Change password','dialog','',{'data-kind':'password-change'})+btn('Cookie settings','dialog','',{'data-kind':'cookie'})+btn('Sign out','logout','subtle')+'</div>':'';
   const wsItems=[['Home','home'],['Team','team'],['Thread','thread'],['Do-not-contact','dnc'],['Settings','settings'],['Apps','apps']];
  const actions=p&&page!=='agent'?'<button type="button" class="btn notify" data-action="enrichment-menu"><span class="enriched-check" aria-hidden="true">✓</span>Enriched <span>'+p.enrichments.length+'</span></button><a class="btn primary agent-entry" href="'+go('agent',p.id)+'">Agent mode <span class="agent-count">'+n+' mine</span></a>':'';

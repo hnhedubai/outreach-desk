@@ -14,8 +14,7 @@ test('ai-agents page renders the AI Agents library embedded in-app', () => {
   assert.match(html, /embedded inside Vitalise/);
 });
 
-test('AI Agents is offered as a Settings tab', () => {
+test('ai-agents is NOT a Settings page tab (it lives in the account menu)', () => {
   const html = workspacePage('settings', fakeWs(), {}, {}, {});
-  assert.match(html, /AI Agents/);
-  assert.match(html, /ai-agents/);
+  assert.doesNotMatch(html, /data-value="ai-agents"/);
 });
