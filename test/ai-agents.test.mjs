@@ -26,5 +26,12 @@ test('ai-agents search narrows the native list', () => {
 test('ai-agents category filter shows only that group', () => {
   const only = workspacePage('ai-agents', fakeWs(), { aiAgentsFilter:'sales' }, {}, {});
   assert.match(only, /SDR Script Agent/);
-  assert.doesNotMatch(only, /ICP Research Agent/);
+  assert.doesNotMatch(only, /ICP Research Agent</); // not present as a pill/link (the legend note is fine)
+});
+
+test('recommended agents are highlighted green; non-recommended are plain', () => {
+  const html = workspacePage('ai-agents', fakeWs(), {}, {}, {});
+  assert.match(html, /style="color:#1a7f37[^"]*">Contact Finder Agent</);
+  assert.match(html, /color:#1a7f37[^>]*>ICP Research Agent</);
+  assert.match(html, /<span class="pill">Cold Email Copywriter Agent</); // outreach group: no green
 });

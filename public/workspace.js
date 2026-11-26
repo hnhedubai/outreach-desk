@@ -269,10 +269,13 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
    const groups=AI_AGENTS_GROUPS.filter(g=>filter==='all'||g.category===filter)
      .map(g=>({title:g.title,items:g.items.filter(it=>!q||it.toLowerCase().includes(q))})).filter(g=>g.items.length);
    const chip=(v,label)=>btn(label,'ai-agents-filter',filter===v?'active':'',{'data-value':v});
-   const cards=groups.length?groups.map(g=>card(g.title,'<div class="stack" style="display:flex;flex-wrap:wrap;gap:8px">'+g.items.map(it=>it==='ICP Research Agent'?'<a class="pill" href="'+go('icp-agent')+'" title="Open the ICP Research Agent study">'+e(it)+'</a>':'<span class="pill">'+e(it)+'</span>').join('')+'</div>')).join(''):empty('No agents match your search.');
+   const RECOMMENDED=new Set(['ICP Research Agent','Contact Finder Agent','Company Enrichment Agent','Contact Enrichment Agent','Lead Scoring Agent','Lead Qualification Agent','Funding Signal Agent','Hiring Signal Agent','Intent Signal Agent','Job Change Trigger Agent','Technology Stack Research Agent','Email Verifier Agent','Target Account Research Agent','Buyer Persona Agent','Prospect List Builder Agent','Company Finder Agent','Account Prioritization Agent','Duplicate Detection Agent','List Segmentation Agent','CRM Data Cleanup Agent']);
+   const rec=it=>RECOMMENDED.has(it)?' style="color:#1a7f37;font-weight:600"':'';
+   const cards=groups.length?groups.map(g=>card(g.title,'<div class="stack" style="display:flex;flex-wrap:wrap;gap:8px">'+g.items.map(it=>it==='ICP Research Agent'?'<a class="pill"'+rec(it)+' href="'+go('icp-agent')+'" title="Open the ICP Research Agent study">'+e(it)+'</a>':'<span class="pill"'+rec(it)+'>'+e(it)+'</span>').join('')+'</div>')).join(''):empty('No agents match your search.');
    body=header('AI Agents','The Vitalise AI Agents library — '+total+' agents across '+AI_AGENTS_GROUPS.length+' capabilities, searchable and filterable.')+
     '<div class="search" style="margin-bottom:12px"><input type="search" placeholder="Search agents, e.g. enrichment or follow-up." aria-label="Search agents" data-input="aiAgentsQuery" value="'+e(ui.aiAgentsQuery||'')+'"></div>'+
     '<div class="filters">'+chip('all','All')+chip('research','Research & data')+chip('outreach','Messaging & outreach')+chip('sales','Sales execution')+chip('operations','Operations')+'</div>'+
+    '<p class="muted small" style="margin:8px 0 0">Highlighted in green: agents recommended to build alongside the ICP Research Agent.</p>'+
     '<div class="stack">'+cards+'</div>';
   }
   return tabs(settingsTabs,page,k=>go(k))+body;
