@@ -1,22 +1,24 @@
-// Contact Finder Agent (#7) — orchestration core. For a company, find DIRECTOR-level people and
-// their work emails, then attach verified contacts to the lead. Everything external is injected
-// (discoverDirectors via Firecrawl, findEmail via LimaData, verify via Reoon, attach via the model),
-// so this is pure and unit-testable offline. Cost is recorded through the same governor pattern as ICP.
+// Contact Finder Agent (#7) — orchestration core. For a company, find DECISION-MAKER people
+// (Directors + C-suite) and their work emails, then attach verified contacts to the lead.
+// Everything external is injected (discoverDirectors via EXA+Firecrawl, findEmail via LimaData,
+// verify via Reoon, attach via the model), so this is pure and unit-testable offline. Cost is
+// recorded through the same governor pattern as ICP.
 //
-// Scope (locked by Mubashir): D-levels / Directors only. matchDirector() is the single gate.
+// Scope (locked by Mubashir, option 2): Directors + C-suite executives. matchDecisionMaker() is the gate.
 
-// A title counts as a Director when it contains "director" or "board" (Managing/Executive/
-// Non-Executive/Board Director all match). C-suite is intentionally EXCLUDED per "directors only".
-export function matchDirector(title = '') {
-  return /\b(director|board)\b/i.test(String(title || ''));
+// A title is a decision-maker if it is a Director/Board role OR C-suite/President/Chair.
+const DECISION_MAKER_RE = /\b(director|board\s+(member|director)|managing\s+director|executive\s+director|non-?executive\s+director|chief\s+\w+\s+(officer|executive)|c[efoipmtg]o|c[a-z]{2,3}o|president|chair(man|woman|person)?)\b/i;
+export function matchDecisionMaker(title = '') {
+  return DECISION_MAKER_RE.test(String(title || ''));
 }
+export const matchDirector = matchDecisionMaker; // back-compat alias
 
-// Pure: given discovered people, keep only Director-level, dedup by lowercased name, cap count.
+// Pure: given discovered people, keep only decision-makers, dedup by lowercased name, cap count.
 export function selectDirectors(people = [], { maxContacts = 3 } = {}) {
   const seen = new Set();
   const out = [];
   for (const p of people) {
-    if (!p || !matchDirector(p.title)) continue;
+    if (!p || !matchDecisionMaker(p.title)) continue;
     const key = String(p.name || '').trim().toLowerCase();
     if (!key || seen.has(key)) continue;
     seen.add(key);

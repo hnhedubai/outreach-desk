@@ -1,15 +1,17 @@
 // Contact Finder Agent core locks: Director-only gate, selection, and the discover→email→verify→attach flow.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {matchDirector, selectDirectors, findContacts} from '../icpContact.mjs';
+import {matchDecisionMaker, selectDirectors, findContacts} from '../icpContact.mjs';
 
-test('matchDirector keeps Director/board titles and excludes C-suite and IC', () => {
-  assert.equal(matchDirector('Managing Director'), true);
-  assert.equal(matchDirector('Non-Executive Director'), true);
-  assert.equal(matchDirector('Board Director'), true);
-  assert.equal(matchDirector('Director of Engineering'), true);
-  assert.equal(matchDirector('Chief Executive Officer'), false); // C-suite excluded per "directors only"
-  assert.equal(matchDirector('Software Engineer'), false);
+test('matchDecisionMaker keeps Directors and C-suite, excludes IC', () => {
+  assert.equal(matchDecisionMaker('Managing Director'), true);
+  assert.equal(matchDecisionMaker('Non-Executive Director'), true);
+  assert.equal(matchDecisionMaker('Board Member'), true);
+  assert.equal(matchDecisionMaker('Chief Executive Officer'), true); // C-suite now included (option 2)
+  assert.equal(matchDecisionMaker('CFO'), true);
+  assert.equal(matchDecisionMaker('President'), true);
+  assert.equal(matchDecisionMaker('Head of Sales'), false);
+  assert.equal(matchDecisionMaker('Software Engineer'), false);
 });
 
 test('selectDirectors filters, dedups by name, and caps', () => {
