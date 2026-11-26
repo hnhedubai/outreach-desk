@@ -710,6 +710,7 @@ function applyFormat(cmd,value,editor){
   if(type==='icp-tab'){ui.icpTab=d.value;if(d.value==='queue'){try{ui.icpQueue=await request('/api/icp/queue?workspace='+encodeURIComponent(workspace().id));}catch(error){ui.icpQueue={runs:[],findings:[],error:error.message};}}render();return;}
   if(type==='icp-promote'){try{await request('/api/icp/promote',{candidateId:d.id});await refresh();ui.icpQueue=await request('/api/icp/queue?workspace='+encodeURIComponent(workspace().id));notify('Promoted to a lead.',false);}catch(error){notify(error.message,true);}render();return;}
   if(type==='icp-dismiss'){try{await request('/api/icp/dismiss',{candidateId:d.id});ui.icpQueue=await request('/api/icp/queue?workspace='+encodeURIComponent(workspace().id));notify('Dismissed.',false);}catch(error){notify(error.message,true);}render();return;}
+  if(type==='icp-find-contact'){const r=route();try{const out=await request('/api/icp/find-contact',{workspace:r.ws.id,project:r.p.id,lead:d.id});await refresh();notify(out.added?('Found '+out.added+' decision-maker'+(out.added>1?'s':'')):'No new decision-makers found.',false);}catch(error){notify(error.message,true);}render();return;}
   const views={'today-channel':'todayChannel','today-pool':'todayPool','analytics-scope':'analyticsScope','analytics-tab':'analyticsSection','apps-filter':'apps','agent-channel':'agentChannel','draft-channel':'draftChannel','new-mode':'newMode','thread-view':'threadView','icp-tab':'icpTab','ai-agents-filter':'aiAgentsFilter'};
    if(views[type]){ui[views[type]]=d.value;if(type.startsWith('today-'))ui.todayPage=0;if(type==='agent-channel')ui.agentId='';render({keepScroll:type!=='thread-view'});return;}
    if(type==='thread-folder'){ui.threadFolder=d.value;render();return;}
@@ -995,7 +996,7 @@ async function onSubmit(event){
    return;
   }
   if(kind==='icp-config'){
-    const config={enabled:isChecked(data,'enabled'),batchSize:Number(data.batchSize),maxCreditsPerDay:Number(data.maxCreditsPerDay),confidenceThreshold:Number(data.confidenceThreshold),contactProviders:[isChecked(data,'cp_limadata')&&'limadata',isChecked(data,'cp_fullenrich')&&'fullenrich'].filter(Boolean),dealTemplates:String(data.dealTemplates||'').split(',').filter(Boolean),liquid:{model:data.liquidModel||''}};
+    const config={enabled:isChecked(data,'enabled'),batchSize:Number(data.batchSize),maxCreditsPerDay:Number(data.maxCreditsPerDay),confidenceThreshold:Number(data.confidenceThreshold),contactProviders:[isChecked(data,'cp_limadata')&&'limadata',isChecked(data,'cp_fullenrich')&&'fullenrich'].filter(Boolean),contactIncludeMobile:isChecked(data,'cp_mobile'),contactDailyBudget:Number(data.contactDailyBudget),dealTemplates:String(data.dealTemplates||'').split(',').filter(Boolean),liquid:{model:data.liquidModel||''}};
     await action('icp-config-update',{config},{message:'ICP config saved.'});return;
   }
   const r=route();

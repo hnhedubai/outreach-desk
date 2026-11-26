@@ -36,7 +36,7 @@ test('findContacts emails only directors, verifies, attaches, and records cost',
   assert.equal(res.contacts.length, 2);
   assert.deepEqual(res.contacts.map(c => c.name).sort(), ['Jane Director', 'Sue Smith'].sort());
   assert.equal(attached[0].emailSource, 'LimaData');
-  assert.equal(attached[0].nameSource, 'Firecrawl');
+  assert.equal(attached[0].nameSource, 'EXA+Firecrawl');
   assert.equal(attached[0].status, 'valid');
   assert.equal(costs.filter(c => c.tool === 'LimaData').length, 2);
   assert.equal(costs.filter(c => c.tool === 'Reoon').length, 2);

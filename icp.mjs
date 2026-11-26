@@ -19,7 +19,7 @@ export const LIQUID_MODEL = 'd1.2-ultra';
 export function defaultIcpConfig() {
   return {
     enabled: false, batchSize: 10, maxCreditsPerDay: 50, maxBatchesPerDay: 5, confidenceThreshold: 70,
-    contactProviders: ['limadata'],
+    contactProviders: ['limadata'], contactIncludeMobile: false, contactDailyBudget: 20,
     perSourceCaps: { ABR: 0, ASIC: 0, SAILIS: 0, OC: 0, COMPANIES_HOUSE: 0, SIRENE: 0, GBIZINFO: 0, FYLINGS: 0, CIPC: 0, CAC: 0, BRS: 0, RGD: 0, BRELA: 0, Exa: 10, Perplexity: 1, LimaData: 4, Reoon: 5, Jev: 0, Liquid: 0 },
     registries: REGISTRY_ROUTING, dealTemplates: [...APPROVED_DEAL_TEMPLATES], liquid: { model: LIQUID_MODEL },
   };
@@ -45,6 +45,8 @@ export function validateIcpConfig(input = {}) {
     }
   }
   if (Array.isArray(input.contactProviders)) { const known = new Set(['limadata', 'fullenrich']); cfg.contactProviders = [...new Set(input.contactProviders.filter(p => known.has(p)))]; if (!cfg.contactProviders.length) cfg.contactProviders = ['limadata']; }
+  cfg.contactIncludeMobile = !!input.contactIncludeMobile;
+  cfg.contactDailyBudget = clamp(input.contactDailyBudget, 0, 200, base.contactDailyBudget);
   if (Array.isArray(input.dealTemplates)) cfg.dealTemplates = [...new Set(input.dealTemplates.filter(t => APPROVED_DEAL_TEMPLATES.includes(t)))];
   if (!cfg.dealTemplates.length) cfg.dealTemplates = [...APPROVED_DEAL_TEMPLATES];
   cfg.liquid = { model: str(input.liquid && input.liquid.model, base.liquid.model) };

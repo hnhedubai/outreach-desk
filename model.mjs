@@ -67,7 +67,7 @@ export function cleanHandle(channel,value){
 }
 function newContact(input){
   const title=tidy(input.title,160);
-  return {id:id(),name:tidy(input.name,140),title,designation:normalizeDesignation(title).label,email:normalizeEmail(input.email),linkedin:cleanHandle('LinkedIn',input.linkedin),source:tidy(input.source,350)};
+  return {id:id(),name:tidy(input.name,140),title,designation:normalizeDesignation(title).label,email:normalizeEmail(input.email),linkedin:cleanHandle('LinkedIn',input.linkedin),phone:tidy(input.phone,40),source:tidy(input.source,350)};
 }
 const companyProfileLimits={city:100,platform:100,leadSource:140};
 function cleanFitReview(review){
@@ -544,6 +544,16 @@ export function perform(state,type,input={}){
     if(p.leads.some(x=>x.domain===item.domain))invalid('A lead for this domain already exists.',409);
     if(isSuppressed(ws,item,'Domain',item.domain))invalid('That domain is on the do-not-contact list.');
     p.leads.push(item);audit(ws,p,'Lead added',{leadId:item.id});return {lead:item.id};
+  }
+  if(type==='icp-contacts-add'){
+    lead();
+    const list=Array.isArray(input.contacts)?input.contacts.slice(0,10):[];
+    if(!list.length)invalid('No contacts to add.');
+    const warnings=[];    const built=list.map(c=>newContact({name:c.name,title:c.title,email:c.email,linkedin:c.linkedin,phone:c.phone,source:c.source||('Contact Finder · '+(c.emailSource||'discovered'))}));
+    const before=l.contacts.length;
+    mergeContacts(l,built,warnings);
+    audit(ws,p,'Decision-makers found',{attempted:built.length,added:l.contacts.length-before});
+    return {attempted:built.length,added:l.contacts.length-before,warnings};
   }
   if(type==='import-preview')return processImport(ws,p,input.rows,true);
   if(type==='import'||type==='find-add')return importRows(ws,p,input,type==='import'?'Import':'Find leads');

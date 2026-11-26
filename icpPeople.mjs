@@ -10,22 +10,27 @@ export function splitName(full = '') {
   return { first: p[0] || '', last: p.slice(1).join(' ') };
 }
 
-// Extract the best work email from a FullEnrich GET result (most_probable_work_email, else work_emails[0]).
+// Extract the best work email (+ LinkedIn, + optional mobile) from a FullEnrich GET result.
 export function extractFullEnrichEmail(j) {
   const rec = (j?.data || [])[0];
   const ci = rec?.contact_info || {};
   const mp = ci.most_probable_work_email || {};
   const email = mp.email || (Array.isArray(ci.work_emails) ? (ci.work_emails[0]?.email || '') : '');
-  return { email: String(email || '').trim(), status: String(mp.status || (ci.work_emails?.[0]?.status) || '').trim() };
+  const phone = ci.most_probable_phone?.number || (Array.isArray(ci.phones) ? (ci.phones[0]?.number || '') : '');
+  const linkedin = rec?.profile?.social_profiles?.professional_network?.url || '';
+  return { email: String(email || '').trim(), status: String(mp.status || (ci.work_emails?.[0]?.status) || '').trim(), phone: String(phone || '').trim(), linkedin: String(linkedin || '').trim() };
 }
 
-// FullEnrich Enrich API: POST bulk (1 credit/work email) → poll GET until FINISHED. Webhook is the
-// recommended path but needs a public callback; for on-demand single lookups we poll a few times.
-export async function fullEnrichEmail({ firstName, lastName, domain }, { fetchFn = fetch, env = process.env, maxPolls = 5, delayMs = 1500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+// FullEnrich Enrich API: POST bulk (work email 1 cr; +10 if mobile requested) → poll GET until FINISHED.
+// Webhook is their recommended path; for on-demand single lookups we poll a few times. Credits come from
+// the result's cost.credits when present (falls back to 1).
+export async function fullEnrichEmail({ firstName, lastName, domain }, { fetchFn = fetch, env = process.env, includeMobile = false, maxPolls = 5, delayMs = 1500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   if (!env.FULLENRICH_API_KEY) throw new Error('not-configured: FULLENRICH_API_KEY');
   const base = (env.FULLENRICH_ENDPOINT || 'https://app.fullenrich.com/api/v2').replace(/\/+$/, '');
   const headers = { Authorization: 'Bearer ' + env.FULLENRICH_API_KEY, 'content-type': 'application/json' };
-  const body = { name: `${firstName} ${lastName}`.trim(), data: [{ first_name: firstName, last_name: lastName, domain, enrich_fields: ['contact.work_emails'] }] };
+  const enrich_fields = ['contact.work_emails'];
+  if (includeMobile) enrich_fields.push('contact.phones');
+  const body = { name: `${firstName} ${lastName}`.trim(), data: [{ first_name: firstName, last_name: lastName, domain, enrich_fields }] };
   const post = await fetchFn(base + '/contact/enrich/bulk', { method: 'POST', signal: timeout(30000), headers, body: JSON.stringify(body) });
   if (!post || !post.ok) throw new Error('HTTP ' + (post && post.status));
   const { enrichment_id } = await post.json();
@@ -35,12 +40,16 @@ export async function fullEnrichEmail({ firstName, lastName, domain }, { fetchFn
     const g = await fetchFn(base + '/contact/enrich/bulk/' + encodeURIComponent(enrichment_id), { method: 'GET', signal: timeout(30000), headers });
     if (g && g.ok) {
       const j = await g.json();
-      if (j?.status === 'FINISHED') { const { email, status } = extractFullEnrichEmail(j); return { outcome: email ? 'match' : 'no_result', email, verifyStatus: status, provider: 'FullEnrich', credits: 1 }; }
+      if (j?.status === 'FINISHED') {
+        const { email, status, phone, linkedin } = extractFullEnrichEmail(j);
+        const credits = Number(j?.cost?.credits) || (includeMobile ? 11 : 1);
+        return { outcome: email ? 'match' : 'no_result', email, verifyStatus: status, phone, linkedin, provider: 'FullEnrich', credits };
+      }
       if (j?.status === 'CANCELED' || j?.status === 'CREDITS_INSUFFICIENT') return { outcome: 'no_result', email: '', provider: 'FullEnrich', credits: 0 };
     }
     // 400 error.enrichment.in_progress → keep polling
   }
-  return { outcome: 'no_result', email: '', provider: 'FullEnrich', credits: 1 };
+  return { outcome: 'no_result', email: '', provider: 'FullEnrich', credits: includeMobile ? 11 : 1 };
 }
 
 // Merge multiple [{name,title}] lists, dedup by lowercased name.

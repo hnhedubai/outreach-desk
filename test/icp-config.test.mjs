@@ -36,3 +36,14 @@ test('icp-config-update validates contactProviders to the known set (dedup, defa
   assert.deepEqual(wsOf(state).icpConfig.contactProviders, ['limadata']); // unknown-only → default
   assert.deepEqual(defaultIcpConfig().contactProviders, ['limadata']);
 });
+
+test('icp-config-update validates contactIncludeMobile + contactDailyBudget', () => {
+  const state = createState();
+  perform(state, 'icp-config-update', { workspace:'grynh2', config:{ contactIncludeMobile:true, contactDailyBudget:9999 } });
+  const cfg = wsOf(state).icpConfig;
+  assert.equal(cfg.contactIncludeMobile, true);
+  assert.equal(cfg.contactDailyBudget, 200); // clamped to the ceiling
+  perform(state, 'icp-config-update', { workspace:'grynh2', config:{} });
+  assert.equal(wsOf(state).icpConfig.contactIncludeMobile, false);
+  assert.equal(wsOf(state).icpConfig.contactDailyBudget, 20); // default
+});

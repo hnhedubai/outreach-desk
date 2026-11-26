@@ -9,10 +9,10 @@ import {findLimaEmail, verifyReoonEmail} from './research-providers.mjs';
 
 const EMAIL_PROVIDERS = {
   limadata: async (name, domain, { env }) => ({ ...(await findLimaEmail(name, domain)), provider: 'LimaData', credits: 4 }),
-  fullenrich: async (name, domain, { env, fetchFn }) => { const { first, last } = splitName(name); return fullEnrichEmail({ firstName: first, lastName: last, domain }, { env, fetchFn }); },
+  fullenrich: async (name, domain, { env, fetchFn, mobile }) => { const { first, last } = splitName(name); return fullEnrichEmail({ firstName: first, lastName: last, domain }, { env, fetchFn, includeMobile: !!mobile }); },
 };
 
-export function contactFinderDeps({ env = process.env, fetchFn = fetch, providers = ['limadata'] } = {}) {
+export function contactFinderDeps({ env = process.env, fetchFn = fetch, providers = ['limadata'], mobile = false } = {}) {
   const enabled = (Array.isArray(providers) ? providers : ['limadata']).filter((p) => EMAIL_PROVIDERS[p]);
   return {
     discoverDirectors: (company) => discoverDirectors({
@@ -23,7 +23,7 @@ export function contactFinderDeps({ env = process.env, fetchFn = fetch, provider
     findEmail: async (name, domain) => {
       let credits = 0, last = { outcome: 'no_result', email: '' };
       for (const p of enabled) {
-        try { const r = await EMAIL_PROVIDERS[p](name, domain, { env, fetchFn }); credits += r.credits || 0; if (r.outcome === 'match' && r.email) return { ...r, credits }; last = { ...r }; }
+        try { const r = await EMAIL_PROVIDERS[p](name, domain, { env, fetchFn, mobile }); credits += r.credits || 0; if (r.outcome === 'match' && r.email) return { ...r, credits }; last = { ...r }; }
         catch { /* provider unavailable → try the next */ }
       }
       return { ...last, credits };
@@ -32,6 +32,6 @@ export function contactFinderDeps({ env = process.env, fetchFn = fetch, provider
   };
 }
 
-export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], recordCost, attach, deps } = {}) {
-  return findContacts({ company, maxContacts, recordCost, attach, ...(deps || contactFinderDeps({ providers })) });
+export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], mobile = false, recordCost, attach, deps } = {}) {
+  return findContacts({ company, maxContacts, recordCost, attach, ...(deps || contactFinderDeps({ providers, mobile })) });
 }

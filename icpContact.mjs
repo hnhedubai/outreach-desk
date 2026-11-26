@@ -42,7 +42,7 @@ export async function findContacts({
     if (!found || found.outcome !== 'match' || !found.email) continue;
     const v = verify ? await verify(found.email) : { status: 'unverified' };
     if (v && v.credits) await recordCost?.({ tool: 'Reoon', units: 1, credits: v.credits, committed: true });
-    const contact = { name: p.name, title: p.title, email: found.email, status: (v && v.status) || 'unverified', emailSource: 'LimaData', nameSource: 'Firecrawl' };
+    const contact = { name: p.name, title: p.title, email: found.email, linkedin: found.linkedin || '', phone: found.phone || '', status: (v && v.status) || 'unverified', emailSource: found.provider || 'LimaData', nameSource: 'EXA+Firecrawl' };
     await attach?.(contact);
     contacts.push(contact);
   }

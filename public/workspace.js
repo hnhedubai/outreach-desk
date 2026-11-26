@@ -249,6 +249,8 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
       '<div class="nav-label">Contact Finder — email providers</div>'+
       '<label class="check">'+check('cp_limadata',(c.contactProviders||[]).includes('limadata'))+'<span> LimaData (4 credits)</span></label>'+
       '<label class="check">'+check('cp_fullenrich',(c.contactProviders||[]).includes('fullenrich'))+'<span> FullEnrich (1 credit)</span></label>'+
+      '<label class="check">'+check('cp_mobile',c.contactIncludeMobile)+'<span> Include mobile numbers (FullEnrich, +10 credits)</span></label>'+
+      '<label>Contact credits/day<input type="number" name="contactDailyBudget" min="0" max="200" value="'+(c.contactDailyBudget??20)+'"></label>'+
       '<input type="hidden" name="dealTemplates" value="'+e((c.dealTemplates||[]).join(','))+'">'+
      '<input type="hidden" name="liquidModel" value="'+e((c.liquid&&c.liquid.model)||'')+'">','Save ICP config'));
     const docs=card('Documentation',icpDocsHtml(ui));

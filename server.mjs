@@ -18,6 +18,7 @@ import {newScheduleId,enqueueQStashDelay,cancelQStashDelay} from './schedule.mjs
 import {verifyQStashSignature,runWorkerTick,publishTick} from './icpPump.mjs';
 import {planEnqueue,promotePayload} from './icpEnqueue.mjs';
 import {evaluate} from './icpEvaluate.mjs';
+import {runContactFinder} from './icpContactRun.mjs';
 import {discover} from './icpDiscover.mjs';
 import {createInvoker} from './icpInvoke.mjs';
 import {createGovernor} from './icpTools.mjs';
@@ -735,6 +736,39 @@ function exportAudit(ws,project,from,to,format){
     if(!cand)throw requestError(404,'Candidate not found.');
     await store.dismissIcpFinding(cand.id);
     send(res,200,{ok:true});return;
+  }
+  // Contact Finder Agent (#7): discover decision-makers for a lead, email via LimaData/FullEnrich,
+  // verify via Reoon, attach as contacts. Uses a SEPARATE daily budget (contactDailyBudget).
+  if(u.pathname==='/api/icp/find-contact'&&req.method==='POST'){
+    requirePost(req);
+    const input=await body(req,50_000);
+    const state=await load();
+    const ws=state.workspaces.find(w=>w.id===(input.workspace||state.active));
+    const p=ws?.projects.find(x=>x.id===input.project);
+    const l=p?.leads.find(x=>x.id===input.lead);
+    if(!l)throw requestError(404,'Lead unavailable.');
+    const cfg=ws.icpConfig||defaultIcpConfig();
+    const budget=Math.max(0,Number(cfg.contactDailyBudget)||0);
+    if(await store.contactCreditsToday()>=budget)throw requestError(429,'Contact Finder daily budget reached for today.');
+    const collected=[];
+    const found=await runContactFinder({
+      company:{domain:l.domain,name:l.name},
+      providers:cfg.contactProviders||['limadata'],
+      mobile:!!cfg.contactIncludeMobile,
+      recordCost:(e)=>store.recordIcpCost({runId:'contact',tool:e.tool,units:e.units||1,credits:e.credits,committed:true}),
+      attach:(c)=>collected.push(c),
+    });
+    if(!collected.length){send(res,200,{ok:true,added:0,attempted:found.attempted||0,contacts:[]});return;}
+    let saved=false,out=null;
+    for(let attempt=0;attempt<4&&!saved;attempt++){
+      const s2=await load();
+      out=perform(s2,'icp-contacts-add',{workspace:ws.id,project:p.id,lead:l.id,contacts:collected});
+      reconcileAssignments(s2);
+      const previous=s2.revision;s2.revision++;
+      saved=await store.save(s2.revision,encodeState(s2),previous);
+      if(!saved&&attempt===3)throw requestError(409,'Concurrent write conflict. Please retry.');
+    }
+    send(res,200,{ok:true,...out});return;
   }
   if(u.pathname==='/api/search'){
     requirePost(req);

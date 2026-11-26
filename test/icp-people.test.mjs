@@ -44,8 +44,8 @@ test('firecrawlTeamScrape returns extracted people and guards on key/domain', as
 test('splitName + extractFullEnrichEmail parse the documented shapes', () => {
   assert.deepEqual(splitName('Jane Q. Doe'), { first: 'Jane', last: 'Q. Doe' });
   const fin = { status: 'FINISHED', data: [{ contact_info: { most_probable_work_email: { email: 'jane@acme.com', status: 'DELIVERABLE' } } }] };
-  assert.deepEqual(extractFullEnrichEmail(fin), { email: 'jane@acme.com', status: 'DELIVERABLE' });
-  assert.deepEqual(extractFullEnrichEmail({ status: 'FINISHED', data: [{ contact_info: { work_emails: [{ email: 'a@b.com', status: 'HIGH_PROBABILITY' }] } }] }), { email: 'a@b.com', status: 'HIGH_PROBABILITY' });
+  assert.deepEqual(extractFullEnrichEmail(fin), { email: 'jane@acme.com', status: 'DELIVERABLE', phone: '', linkedin: '' });
+  assert.deepEqual(extractFullEnrichEmail({ status: 'FINISHED', data: [{ contact_info: { work_emails: [{ email: 'a@b.com', status: 'HIGH_PROBABILITY' }] } }] }), { email: 'a@b.com', status: 'HIGH_PROBABILITY', phone: '', linkedin: '' });
 });
 
 test('fullEnrichEmail POSTs, polls to FINISHED, returns the work email (1 credit)', async () => {
@@ -79,4 +79,17 @@ test('fullEnrichEmail keeps polling through in-progress, then returns when FINIS
 
 test('fullEnrichEmail guards on the key', async () => {
   await assert.rejects(() => fullEnrichEmail({ firstName: 'A', lastName: 'B', domain: 'c.com' }, { fetchFn: async () => ({ ok: true, json: async () => ({}) }), env: {} }), /not-configured: FULLENRICH_API_KEY/);
+});
+
+test('fullEnrichEmail requests phones when mobile enabled and uses cost.credits', async () => {
+  let postBody;
+  const fetchFn = async (url, opts) => {
+    if (opts.method === 'POST') { postBody = JSON.parse(opts.body); return { ok: true, status: 200, json: async () => ({ enrichment_id: 'e' }) }; }
+    return { ok: true, status: 200, json: async () => ({ status: 'FINISHED', cost: { credits: 11 }, data: [{ contact_info: { most_probable_work_email: { email: 'j@x.com', status: 'DELIVERABLE' }, most_probable_phone: { number: '+1 555 000 1111' } }, profile: { social_profiles: { professional_network: { url: 'https://www.linkedin.com/in/j' } } } }] }) };
+  };
+  const r = await fullEnrichEmail({ firstName: 'J', lastName: 'D', domain: 'x.com' }, { fetchFn, env: { FULLENRICH_API_KEY: 'k' }, includeMobile: true, sleep: async () => {} });
+  assert.ok(postBody.data[0].enrich_fields.includes('contact.phones'));
+  assert.equal(r.credits, 11);
+  assert.equal(r.phone, '+1 555 000 1111');
+  assert.equal(r.linkedin, 'https://www.linkedin.com/in/j');
 });
