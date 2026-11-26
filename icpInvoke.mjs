@@ -170,6 +170,17 @@ async function oauthClientToken({ cacheKey, tokenUrl, clientId, clientSecret, au
   return j.access_token;
 }
 
+// Kenya BRS (Business Registration Service): JSON company record. Endpoint/field names vary by the
+// BRS developer portal, so this is tolerant across the known aliases.
+export function parseBRS(payload) {
+  const arr = Array.isArray(payload) ? payload : (payload?.data || payload?.companies || payload?.results || payload?.item || ((payload?.companyNumber || payload?.registrationNumber || payload?.companyName || payload?.name) ? [payload] : []));
+  const first = arr[0] || {};
+  const num = String(first.companyNumber || first.registrationNumber || first.regNumber || first.crNumber || first.number || '').trim();
+  const name = first.companyName || first.name || '';
+  const status = first.status || first.companyStatus || first.entityStatus || '';
+  return { count: arr.length, company_number: num, name, status, jurisdiction: 'ke', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
@@ -275,6 +286,14 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const nR = await fetchFn(nBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + nToken }, signal: AbortSignal.timeout(timeoutMs) });
         if (!nR || !nR.ok) throw new Error('HTTP ' + (nR && nR.status));
         return parseCAC(await nR.json());
+      }
+      case 'BRS': {
+        // Kenya BRS: bearer token (BRS_API_KEY) or OAuth app-credentials (needs BRS_TOKEN_URL). JSON search.
+        const bToken = await bearer('BRS');
+        const bBase = (env.BRS_ENDPOINT || 'https://brs.ecitizen.go.ke/api').replace(/\/+$/, '');
+        const bR = await fetchFn(bBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + bToken }, signal: AbortSignal.timeout(timeoutMs) });
+        if (!bR || !bR.ok) throw new Error('HTTP ' + (bR && bR.status));
+        return parseBRS(await bR.json());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';

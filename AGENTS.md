@@ -140,13 +140,13 @@ through the tool registry/cost governor → graded evidence → a `Jev + Liquid 
   (+ `LIQUID_MODEL`, default `d1.2-ultra`), `ABR/ASIC/SAILIS_API_KEY` + `_ENDPOINT` (AU registries),
   `OPENCORPORATES_API_KEY` (+ optional `OPENCORPORATES_ENDPOINT`, default `https://api.opencorporates.com/v0.4`)
   for US/CA/EU, `COMPANIES_HOUSE_API_KEY` (UK), `SIRENE_API_KEY` (France), `GBIZINFO_API_KEY` (Japan),
-  `FYLINGS_API_KEY` (pan-African, ~21 markets), `CIPC_API_KEY` (South Africa, OAuth bearer) and `CAC_API_KEY`
-  (Nigeria, bearer via CAC VAS or an integrator base) — all route national-first with aggregators (Fylings/OC)
+  `FYLINGS_API_KEY` (pan-African, ~21 markets), `CIPC_API_KEY` (South Africa, OAuth bearer), `CAC_API_KEY`
+  (Nigeria) and `BRS_API_KEY` (Kenya) — all route national-first with aggregators (Fylings/OC)
   as fallback, `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
   Registries/OC are opt-in: unset key/endpoint/cap ⇒ the source abstains and refunds.
-  SIRENE/CIPC/CAC accept EITHER a pre-minted `<NAME>_API_KEY` bearer OR OAuth app-credentials
+  SIRENE/CIPC/CAC/BRS accept EITHER a pre-minted `<NAME>_API_KEY` bearer OR OAuth app-credentials
   `<NAME>_APP_KEY`+`<NAME>_APP_SECRET` (token auto-exchanged + cached). SIRENE's token URL is
-  defaulted; CIPC/CAC need `<NAME>_TOKEN_URL` (their endpoints vary by portal/integrator).
+  defaulted; CIPC/CAC/BRS need `<NAME>_TOKEN_URL` (their endpoints vary by portal/integrator).
 - **Tables:** `icp_runs`, `icp_candidates` (unique `dedup_key`), `icp_evidence`, `icp_votes`,
   `icp_findings`, `cost_ledger`, `source_scores`, `icp_tasks` (`db.mjs`). Schema is appended to the
   base with an explicit `;` separator at both exec points — do not drop it (it breaks boot).

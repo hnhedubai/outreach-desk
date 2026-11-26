@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, parseCAC, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, parseCAC, parseBRS, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -314,4 +314,31 @@ test('CIPC exchanges app key+secret via a configured token URL', async () => {
   assert.equal(calls[0].url, 'https://cipc.example/token');
   assert.equal(calls[1].opts.headers.Authorization, 'Bearer CT');
   assert.equal(r.company_number, '2019/482113/07');
+});
+
+const BRS_JSON = { data: [{ companyNumber: 'CPR-12345', companyName: 'SAFARICOM PLC', status: 'Active' }] };
+
+test('parseBRS tolerates list and single-object shapes', () => {
+  const r = parseBRS(BRS_JSON);
+  assert.equal(r.company_number, 'CPR-12345');
+  assert.equal(r.name, 'SAFARICOM PLC');
+  assert.equal(r.jurisdiction, 'ke');
+  assert.equal(r.found, true);
+  assert.equal(parseBRS({ registrationNumber: 'RN-9', name: 'X' }).company_number, 'RN-9');
+  assert.equal(parseBRS({ data: [] }).found, false);
+});
+
+test('BRS uses a Bearer GET on the search endpoint', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => BRS_JSON }; };
+  const invoke = createInvoker({ env: { BRS_API_KEY: 'bk' }, fetchFn });
+  const r = await invoke('BRS', { query: 'Safaricom' });
+  assert.ok(seen.url.includes('/companies/search?'));
+  assert.equal(seen.opts.headers.Authorization, 'Bearer bk');
+  assert.equal(r.company_number, 'CPR-12345');
+});
+
+test('BRS without a key is not-configured (refunds)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('BRS', { query: 'x' }), /not-configured: BRS/);
 });
