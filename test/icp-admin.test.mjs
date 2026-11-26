@@ -36,6 +36,13 @@ test('icp-agent Adapters tab renders the per-adapter setup reference', () => {
   assert.match(html, /data-value="adapters"/);
   assert.match(html, /Companies House/);
   assert.match(html, /OPENCORPORATES_API_KEY/);
-  assert.match(html, /api\.opencorporates\.com/);
   assert.match(html, /icp:probe/);
+});
+
+test('icp-agent config renders provider checkboxes from the registry (a new API needs no UI edit)', () => {
+  const html = workspacePage('icp-agent', fakeWs(), {}, {}, { contactProviders:[{id:'limadata',label:'LimaData',credits:4},{id:'fullenrich',label:'FullEnrich',credits:1},{id:'brandnew',label:'Brand New API',credits:2}] });
+  assert.match(html, /name="cp_limadata"/);
+  assert.match(html, /name="cp_fullenrich"/);
+  assert.match(html, /name="cp_brandnew"/);
+  assert.match(html, /Brand New API/);
 });

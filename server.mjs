@@ -22,7 +22,7 @@ import {runContactFinder} from './icpContactRun.mjs';
 import {discover} from './icpDiscover.mjs';
 import {createInvoker} from './icpInvoke.mjs';
 import {createGovernor} from './icpTools.mjs';
-import {defaultIcpConfig} from './icp.mjs';
+import {defaultIcpConfig,CONTACT_PROVIDERS} from './icp.mjs';
 import {authUsername,clearSessions,createSession,destroySession,ensureAuth,ensureAdminPassword,initSessions,readAuth,sessionFrom,setPassword,verifyPassword} from './auth.mjs';
 export function classifyStreamError(error,req){
  if(error&&error.status)return {status:error.status,message:error.message};
@@ -137,7 +137,7 @@ function stateResponse(state,result){
   if(lead.jevFit)lead.jevFit.stale=!currentJevFit(project,lead);
  }
     return {state,result,webSearch:keyAvailable(),jevAvailable:jevAvailable(),firecrawlAvailable:firecrawlAvailable(),
-     perplexityAvailable:perplexityAvailable(),limaAvailable:limaAvailable(),reoonAvailable:reoonAvailable(),mailSend:sendConfigured(),mailTracking:process.env.MAIL_TRACKING==='1'};
+     perplexityAvailable:perplexityAvailable(),limaAvailable:limaAvailable(),reoonAvailable:reoonAvailable(),mailSend:sendConfigured(),mailTracking:process.env.MAIL_TRACKING==='1',contactProviders:CONTACT_PROVIDERS};
 }
 function scoringTarget(state,input){
  const workspace=state.workspaces.find(workspace=>workspace.id===input?.workspace);

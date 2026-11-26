@@ -9,7 +9,7 @@ import {gridPickerHtml,mountTableEditor,mountGridPicker,tableMenuHtml,quickTable
 import {readTableFromDom,replaceTableDom,moveTable,showTableBar} from './composeTableMessage.js';
 
 const app=document.querySelector('#app'),dialog=document.querySelector('#dialog'),toast=document.querySelector('#toast');
-let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mailTracking=false,mail=null,ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
+let state,authenticated=false,webSearch=false,jevAvailable=false,firecrawlAvailable=false,perplexityAvailable=false,limaAvailable=false,reoonAvailable=false,mailSend=false,mailTracking=false,mail=null,contactProviders=[],ui={},menu='',busy=false,noticeTimer,navCollapsed=false;
 const workspace=()=>state.workspaces.find(x=>x.id===state.active)||state.workspaces[0];
 function route(){
  const parts=location.pathname.split('/').filter(Boolean).map(x=>{try{return decodeURIComponent(x);}catch{return x;}});
@@ -96,7 +96,7 @@ function render({keepScroll=true,restoreInput}={}){
   }
   else if(r.page==='new')content=newProjectPage(r.ws,ui);
   else if(r.p)content=projectPage(r.page,r.ws,r.p,ui);
-   else content=workspacePage(r.page,r.ws,ui,state,{webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,mail});
+   else content=workspacePage(r.page,r.ws,ui,state,{webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,mail,contactProviders});
   app.innerHTML=shell(r,content||header('Page unavailable','Use the sidebar to continue.'));
   if(keepScroll)app.querySelector('.main').scrollTop=previous;
   app.querySelector('.nav-scroll').scrollTop=side;
@@ -195,7 +195,7 @@ async function request(path,body){
  if(!res.ok)throw Object.assign(new Error(data.error||'Request failed.'),{status:res.status});
  return data;
 }
-async function refresh(){({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend,mailTracking}=await request('/api/state'));try{mail=await request('/api/mail');}catch(error){mail=null;console.error('Mail settings load failed:',error.message);}}
+async function refresh(){({state,webSearch,jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable,mailSend,mailTracking,contactProviders}=await request('/api/state'));try{mail=await request('/api/mail');}catch(error){mail=null;console.error('Mail settings load failed:',error.message);}}
 // Live inbox: the server pushes an SSE event the instant the IMAP IDLE watcher (or a
 // manual fetch) imports mail, so an open Thread tab updates without a reload. Opened once
 // per authenticated session; the browser reconnects automatically if the stream drops.
@@ -996,7 +996,7 @@ async function onSubmit(event){
    return;
   }
   if(kind==='icp-config'){
-    const config={enabled:isChecked(data,'enabled'),batchSize:Number(data.batchSize),maxCreditsPerDay:Number(data.maxCreditsPerDay),confidenceThreshold:Number(data.confidenceThreshold),contactProviders:[isChecked(data,'cp_limadata')&&'limadata',isChecked(data,'cp_fullenrich')&&'fullenrich'].filter(Boolean),contactIncludeMobile:isChecked(data,'cp_mobile'),contactDailyBudget:Number(data.contactDailyBudget),dealTemplates:String(data.dealTemplates||'').split(',').filter(Boolean),liquid:{model:data.liquidModel||''}};
+    const config={enabled:isChecked(data,'enabled'),batchSize:Number(data.batchSize),maxCreditsPerDay:Number(data.maxCreditsPerDay),confidenceThreshold:Number(data.confidenceThreshold),contactProviders:(Array.isArray(contactProviders)?contactProviders:[]).map(p=>p.id).filter(id=>isChecked(data,'cp_'+id)),contactIncludeMobile:isChecked(data,'cp_mobile'),contactDailyBudget:Number(data.contactDailyBudget),dealTemplates:String(data.dealTemplates||'').split(',').filter(Boolean),liquid:{model:data.liquidModel||''}};
     await action('icp-config-update',{config},{message:'ICP config saved.'});return;
   }
   const r=route();

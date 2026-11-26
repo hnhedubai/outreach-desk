@@ -177,7 +177,7 @@ function mailboxCard(mail){
    '<label class="flex">'+check('tls',m.tls!==false)+' Use TLS (recommended)</label>','Save mailbox')+
   '<div class="flex row-gap">'+btn('Test connection','mail-test')+btn('Fetch new mail','mail-fetch','primary')+'</div>');
 }
-export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jevAvailable,perplexityAvailable,limaAvailable,mail}={}){
+export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jevAvailable,perplexityAvailable,limaAvailable,mail,contactProviders}={}){
  const member=ws.members[0];
  if(page==='home'){
   if(!ws.projects.length)return onboardingHome(ws);
@@ -247,8 +247,7 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
      '<label>Max credits/day<input type="number" name="maxCreditsPerDay" min="1" max="50" value="'+(c.maxCreditsPerDay??50)+'"></label>'+
       '<label>Confidence threshold (matures over time)<input type="number" name="confidenceThreshold" min="0" max="100" value="'+(c.confidenceThreshold??70)+'"></label>'+
       '<div class="nav-label">Contact Finder — email providers</div>'+
-      '<label class="check">'+check('cp_limadata',(c.contactProviders||[]).includes('limadata'))+'<span> LimaData (4 credits)</span></label>'+
-      '<label class="check">'+check('cp_fullenrich',(c.contactProviders||[]).includes('fullenrich'))+'<span> FullEnrich (1 credit)</span></label>'+
+      ((Array.isArray(contactProviders)&&contactProviders.length?contactProviders:[{id:'limadata',label:'LimaData',credits:4}]).map(p=>'<label class="check">'+check('cp_'+p.id,(c.contactProviders||[]).includes(p.id))+'<span> '+e(p.label)+' ('+e(String(p.credits))+' credits)</span></label>').join(''))+
       '<label class="check">'+check('cp_mobile',c.contactIncludeMobile)+'<span> Include mobile numbers (FullEnrich, +10 credits)</span></label>'+
       '<label>Contact credits/day<input type="number" name="contactDailyBudget" min="0" max="200" value="'+(c.contactDailyBudget??20)+'"></label>'+
       '<input type="hidden" name="dealTemplates" value="'+e((c.dealTemplates||[]).join(','))+'">'+
