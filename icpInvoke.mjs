@@ -150,9 +150,40 @@ export function parseCAC(payload) {
   return { count: arr.length, company_number: num, name, status, jurisdiction: 'ng', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
 }
 
+// OAuth2 client-credentials token exchange, shared by SIRENE/CIPC/CAC. Tokens are cached per
+// (source:clientId) until ~60s before expiry so repeated calls don't re-auth. `authStyle` is 'basic'
+// (credentials in an Authorization header — INSEE/SIRENE) or 'body' (credentials in the form body).
+const oauthCache = new Map();
+async function oauthClientToken({ cacheKey, tokenUrl, clientId, clientSecret, authStyle = 'basic', scope = '', fetchFn, timeoutMs }) {
+  const hit = oauthCache.get(cacheKey);
+  if (hit && hit.exp > Date.now() + 30_000) return hit.token;
+  const body = new URLSearchParams({ grant_type: 'client_credentials' });
+  if (scope) body.set('scope', scope);
+  const headers = { 'content-type': 'application/x-www-form-urlencoded' };
+  if (authStyle === 'body') { body.set('client_id', clientId); body.set('client_secret', clientSecret); }
+  else headers.Authorization = 'Basic ' + Buffer.from(clientId + ':' + clientSecret).toString('base64');
+  const r = await fetchFn(tokenUrl, { method: 'POST', headers, body: body.toString(), signal: AbortSignal.timeout(timeoutMs) });
+  if (!r || !r.ok) throw new Error('oauth-token HTTP ' + (r && r.status));
+  const j = await r.json().catch(() => null);
+  if (!j || !j.access_token) throw new Error('oauth-token missing access_token');
+  oauthCache.set(cacheKey, { token: j.access_token, exp: Date.now() + Math.max(60, (Number(j.expires_in) || 3600) - 60) * 1000 });
+  return j.access_token;
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
+  // Resolve a bearer token for an OAuth source: app key+secret → exchange, else a pre-minted <NAME>_API_KEY.
+  async function bearer(NAME, defaults = {}) {
+    const appKey = env[`${NAME}_APP_KEY`], appSecret = env[`${NAME}_APP_SECRET`], preset = env[`${NAME}_API_KEY`];
+    if (appKey && appSecret) {
+      const tokenUrl = env[`${NAME}_TOKEN_URL`] || defaults.tokenUrl;
+      if (!tokenUrl) throw new Error('not-configured: ' + `${NAME}_TOKEN_URL`);
+      return oauthClientToken({ cacheKey: NAME + ':' + appKey, tokenUrl, clientId: appKey, clientSecret: appSecret, authStyle: env[`${NAME}_AUTH_STYLE`] || defaults.authStyle || 'basic', scope: env[`${NAME}_SCOPE`] || defaults.scope || '', fetchFn, timeoutMs });
+    }
+    if (preset) return preset;
+    throw new Error('not-configured: ' + `${NAME}_APP_KEY+${NAME}_APP_SECRET or ${NAME}_API_KEY`);
+  }
   return async function invoke(name, input = {}) {
     switch (name) {
       case 'Jev': return input; // scored in-process by the ensemble
@@ -200,11 +231,11 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         return parseCH(await chR.json());
       }
       case 'SIRENE': {
-        // SIRENE (INSEE): OAuth2 bearer token; here supplied pre-minted via env. Tolerant parse.
-        if (!env.SIRENE_API_KEY) throw new Error('not-configured: SIRENE_API_KEY');
+        // SIRENE (INSEE): OAuth2 app key+secret → token (INSEE token endpoint), or a pre-minted bearer.
+        const sToken = await bearer('SIRENE', { tokenUrl: 'https://api.insee.fr/token' });
         const sBase = (env.SIRENE_ENDPOINT || 'https://api.insee.fr/entreprises/sirene/V3.11').replace(/\/+$/, '');
         const sQ = 'uniteLegalUniteLegaleDenominationUniteLegale:"' + String(input.query || '').replace(/["\\]/g, '') + '"';
-        const sR = await fetchFn(sBase + '/unitesLegal?' + new URLSearchParams({ q: sQ, nombre: '1' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.SIRENE_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
+        const sR = await fetchFn(sBase + '/unitesLegal?' + new URLSearchParams({ q: sQ, nombre: '1' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + sToken }, signal: AbortSignal.timeout(timeoutMs) });
         if (!sR || !sR.ok) throw new Error('HTTP ' + (sR && sR.status));
         return parseSirene(await sR.json());
       }
@@ -228,18 +259,20 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         return parseFylings(await fR.json());
       }
       case 'CIPC': {
-        // CIPC (South Africa): OAuth2 bearer token (pre-minted via env), JSON company search.
-        if (!env.CIPC_API_KEY) throw new Error('not-configured: CIPC_API_KEY');
+        // CIPC (South Africa): OAuth2 app key+secret (requires CIPC_TOKEN_URL — endpoint varies by
+        // the CIPC developer portal/integrator), or a pre-minted CIPC_API_KEY bearer. JSON search.
+        const cToken = await bearer('CIPC');
         const cBase = (env.CIPC_ENDPOINT || 'https://api.cipc.co.za').replace(/\/+$/, '');
-        const cR = await fetchFn(cBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.CIPC_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
+        const cR = await fetchFn(cBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + cToken }, signal: AbortSignal.timeout(timeoutMs) });
         if (!cR || !cR.ok) throw new Error('HTTP ' + (cR && cR.status));
         return parseCIPC(await cR.json());
       }
       case 'CAC': {
-        // CAC (Nigeria): bearer token, JSON company search (official VAS or an integrator base URL).
-        if (!env.CAC_API_KEY) throw new Error('not-configured: CAC_API_KEY');
+        // CAC (Nigeria): OAuth2 app key+secret (requires CAC_TOKEN_URL — official VAS vs integrators
+        // differ), or a pre-minted CAC_API_KEY bearer. JSON company search.
+        const nToken = await bearer('CAC');
         const nBase = (env.CAC_ENDPOINT || 'https://api.cac.gov.ng').replace(/\/+$/, '');
-        const nR = await fetchFn(nBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + env.CAC_API_KEY }, signal: AbortSignal.timeout(timeoutMs) });
+        const nR = await fetchFn(nBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + nToken }, signal: AbortSignal.timeout(timeoutMs) });
         if (!nR || !nR.ok) throw new Error('HTTP ' + (nR && nR.status));
         return parseCAC(await nR.json());
       }

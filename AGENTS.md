@@ -144,6 +144,9 @@ through the tool registry/cost governor → graded evidence → a `Jev + Liquid 
   (Nigeria, bearer via CAC VAS or an integrator base) — all route national-first with aggregators (Fylings/OC)
   as fallback, `TYPESAFE_API_KEY` (Jev), `QSTASH_TOKEN` + `QSTASH_CURRENT_SIGNING_KEY`/`QSTASH_NEXT_SIGNING_KEY`.
   Registries/OC are opt-in: unset key/endpoint/cap ⇒ the source abstains and refunds.
+  SIRENE/CIPC/CAC accept EITHER a pre-minted `<NAME>_API_KEY` bearer OR OAuth app-credentials
+  `<NAME>_APP_KEY`+`<NAME>_APP_SECRET` (token auto-exchanged + cached). SIRENE's token URL is
+  defaulted; CIPC/CAC need `<NAME>_TOKEN_URL` (their endpoints vary by portal/integrator).
 - **Tables:** `icp_runs`, `icp_candidates` (unique `dedup_key`), `icp_evidence`, `icp_votes`,
   `icp_findings`, `cost_ledger`, `source_scores`, `icp_tasks` (`db.mjs`). Schema is appended to the
   base with an explicit `;` separator at both exec points — do not drop it (it breaks boot).

@@ -153,7 +153,7 @@ test('SIRENE uses a Bearer token on the unitesLegal endpoint', async () => {
 test('COMPANIES_HOUSE and SIRENE without keys are not-configured (refund)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
   await assert.rejects(() => invoke('COMPANIES_HOUSE', { query: 'x' }), /not-configured: COMPANIES_HOUSE_API_KEY/);
-  await assert.rejects(() => invoke('SIRENE', { query: 'x' }), /not-configured: SIRENE_API_KEY/);
+  await assert.rejects(() => invoke('SIRENE', { query: 'x' }), /not-configured: SIRENE/);
 });
 
 const GBIZ_XML = '<hojin-list-response><result-count>1</result-count><hojin-info><hojin-gaiyo><kojin-bango>123456789012</kojin-bango><hojin-meiji>ACME KK</hojin-meiji><kigyo-jotai>0</kigyo-jotai></hojin-gaiyo></hojin-info></hojin-list-response>';
@@ -245,7 +245,7 @@ test('CIPC uses a Bearer GET on the search endpoint', async () => {
 
 test('CIPC without a key is not-configured (refunds)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
-  await assert.rejects(() => invoke('CIPC', { query: 'x' }), /not-configured: CIPC_API_KEY/);
+  await assert.rejects(() => invoke('CIPC', { query: 'x' }), /not-configured: CIPC/);
 });
 
 const CAC_JSON = { data: [{ rc_number: '200004', approved_name: 'NOMO MICROFINANCE BANK LIMITED', status: 'Active' }] };
@@ -272,5 +272,46 @@ test('CAC uses a Bearer GET on the search endpoint', async () => {
 
 test('CAC without a key is not-configured (refunds)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
-  await assert.rejects(() => invoke('CAC', { query: 'x' }), /not-configured: CAC_API_KEY/);
+  await assert.rejects(() => invoke('CAC', { query: 'x' }), /not-configured: CAC/);
+});
+
+test('SIRENE exchanges app key+secret for an OAuth token (cached) then calls the API', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => {
+    calls.push({ url, opts });
+    if (url === 'https://api.insee.fr/token') {
+      assert.equal(opts.method, 'POST');
+      assert.match(opts.body, /grant_type=client_credentials/);
+      assert.equal(opts.headers.Authorization, 'Basic ' + Buffer.from('ak:as').toString('base64'));
+      return { ok: true, status: 200, json: async () => ({ access_token: 'AT', expires_in: 3600 }) };
+    }
+    return { ok: true, status: 200, json: async () => SIRENE_JSON };
+  };
+  const invoke = createInvoker({ env: { SIRENE_APP_KEY: 'ak', SIRENE_APP_SECRET: 'as' }, fetchFn });
+  const r = await invoke('SIRENE', { query: 'Acme SARL' });
+  assert.equal(r.company_number, '123456782');
+  assert.equal(calls[0].url, 'https://api.insee.fr/token');
+  assert.ok(calls[1].url.includes('/unitesLegal'));
+  assert.equal(calls[1].opts.headers.Authorization, 'Bearer AT');
+  await invoke('SIRENE', { query: 'Acme SARL' }); // second call reuses the cached token
+  assert.equal(calls.filter(c => c.url === 'https://api.insee.fr/token').length, 1);
+});
+
+test('CIPC with app key+secret but no token URL requires CIPC_TOKEN_URL', async () => {
+  const invoke = createInvoker({ env: { CIPC_APP_KEY: 'k', CIPC_APP_SECRET: 's' }, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('CIPC', { query: 'x' }), /not-configured: CIPC_TOKEN_URL/);
+});
+
+test('CIPC exchanges app key+secret via a configured token URL', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => {
+    calls.push({ url, opts });
+    if (url === 'https://cipc.example/token') return { ok: true, status: 200, json: async () => ({ access_token: 'CT', expires_in: 3600 }) };
+    return { ok: true, status: 200, json: async () => CIPC_JSON };
+  };
+  const invoke = createInvoker({ env: { CIPC_APP_KEY: 'ck', CIPC_APP_SECRET: 'cs', CIPC_TOKEN_URL: 'https://cipc.example/token' }, fetchFn });
+  const r = await invoke('CIPC', { query: 'Karoo' });
+  assert.equal(calls[0].url, 'https://cipc.example/token');
+  assert.equal(calls[1].opts.headers.Authorization, 'Bearer CT');
+  assert.equal(r.company_number, '2019/482113/07');
 });
