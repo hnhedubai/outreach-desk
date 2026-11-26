@@ -242,6 +242,7 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
      '<input type="hidden" name="dealTemplates" value="'+e((c.dealTemplates||[]).join(','))+'">'+
      '<input type="hidden" name="liquidModel" value="'+e((c.liquid&&c.liquid.model)||'')+'">','Save ICP config'));
     const docs=card('Documentation',icpDocsHtml(ui));
+    const adapters=card('Registry & provider adapters',icpAdaptersHtml());
     const q=ui.icpQueue||{};
     const runs=q.runs||[];
     const findings=q.findings||[];
@@ -249,8 +250,8 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
     const findTable=table(['Candidate','Domain','Region','Confidence',''],findings.length?findings.map(f=>tr([e(f.name||f.domain||''),e(f.domain||''),e(f.region||''),e(String(f.confidence??'')),btn('Promote to lead','icp-promote','subtle',{'data-id':f.id})+' '+btn('Dismiss','icp-dismiss','subtle',{'data-id':f.id})])):[blankRow(5,'Nothing awaiting review.')]);
     const queue=(q.error?note('Could not load the queue: '+e(q.error)):'')+note('Runs are logged automatically. Findings that clear the confidence bar land here for a human to promote — nothing is added to a project without your action.')+card('Runs',runsTable)+card('Pending review',findTable);
     return header('ICP Research Agent','Configure the autonomous sourcing engine and read how it behaves.')+
-      '<div class="filters">'+btn('Config','icp-tab',tab==='config'?'active':'',{'data-value':'config'})+btn('Queue','icp-tab',tab==='queue'?'active':'',{'data-value':'queue'})+btn('Docs','icp-tab',tab==='docs'?'active':'',{'data-value':'docs'})+'</div>'+
-      (tab==='docs'?docs:tab==='queue'?queue:configForm);
+      '<div class="filters">'+btn('Config','icp-tab',tab==='config'?'active':'',{'data-value':'config'})+btn('Queue','icp-tab',tab==='queue'?'active':'',{'data-value':'queue'})+btn('Adapters','icp-tab',tab==='adapters'?'active':'',{'data-value':'adapters'})+btn('Docs','icp-tab',tab==='docs'?'active':'',{'data-value':'docs'})+'</div>'+
+      (tab==='docs'?docs:tab==='queue'?queue:tab==='adapters'?adapters:configForm);
   }
   if(page==='audit')body=header('Audit export','Download outreach and suppression events for a date range. Contact identifiers are hashed.')+
   '<div class="narrow">'+card('New export',form('audit','<div class="field-row">'+field('From','from','',{type:'date'})+field('To','to',day(ws.timezone),{type:'date'})+'</div><label>Project'+select('project',[['All projects',''],...ws.projects.map(p=>[p.name,p.id])],'')+'</label><label>Format'+select('format',[['CSV','csv'],['JSONL','jsonl']],'csv')+'</label>','Download export'))+'</div>';
@@ -278,6 +279,33 @@ function icpDocsHtml(ui={}){
   const match=docs.filter(d=>!q||(d[0]+' '+d[1]).toLowerCase().includes(q));
   return '<div class="search" style="margin-bottom:12px"><input type="search" placeholder="Search documentation" aria-label="Search documentation" data-input="icpDocsQuery" value="'+e(ui.icpDocsQuery||'')+'"></div>'+
     (match.length?'<div class="stack">'+match.map(d=>'<div class="icp-doc"><strong>'+e(d[0])+'</strong><p class="muted small">'+e(d[1])+'</p></div>').join('')+'</div>':empty('No docs match your search.'));
+}
+
+// Setup reference for every registry/provider adapter: env keys, register/endpoint URL, and how to
+// get it. Rendered in the ICP admin panel's Adapters tab so the operator can wire keys + caps later.
+function icpAdaptersHtml(){
+  const rows=[
+    ['Exa','EXA_API_KEY','https://api.exa.ai','Key from the Exa dashboard; used for candidate discovery + signal sourcing.','live-verified'],
+    ['Jev (TypeSafe)','TYPESAFE_API_KEY · TYPESAFE_MODEL','https://api.typesafe.ai','Already used by the app for lead scoring; model default jev-latest.','configured'],
+    ['Liquid','LIQUID_API_KEY · LIQUID_MODEL · LIQUID_BASE_URL','https://api.liquid.ai','Second reasoning voter; model d1.2-ultra. Env key only.','docs-only'],
+    ['ABR (AU)','ABR_API_KEY · ABR_ENDPOINT','https://abr.business.gov.au/abrxmlsearch/AbrXmlSearch.asmx','Apply for ABN Lookup Web Services (https://abr.business.gov.au/Documentation/WebServiceRegistration) → email → API token (GUID). XML Simple Protocol.','docs-only'],
+    ['ASIC (AU)','ASIC_API_KEY · ASIC_ENDPOINT','https://api.asic.gov.au','Paid ASIC portal key (https://www.asic.gov.au/online-services/asic-portals/asic-portal-keys). Generic placeholder — needs a real endpoint + adapter.','placeholder'],
+    ['SAILIS (AU-SA land)','SAILIS_API_KEY · SAILIS_ENDPOINT','https://www.landservices.com.au/products-and-services/product-api/','Land Services SA licensed product API. Generic placeholder.','placeholder'],
+    ['Companies House (UK)','COMPANIES_HOUSE_API_KEY','https://api.company-information.service.gov.uk','Free API key from https://developer.company-information.service.gov.uk. Basic auth.','docs-only'],
+    ['SIRENE (FR)','SIRENE_API_KEY or SIRENE_APP_KEY + SIRENE_APP_SECRET','https://api.insee.fr/entreprises/sirene/V3.11','INSEE app key + secret (OAuth token at https://api.insee.fr/token).','docs-only'],
+    ['gBizINFO (JP)','GBIZINFO_API_KEY','https://info.gbiz.go.jp/hojin/v2','Apply on gBizINFO (API利用申請) → confirmation email → API token. Free; XML.','docs-only'],
+    ['OpenCorporates (global)','OPENCORPORATES_API_KEY','https://api.opencorporates.com/v0.4','Token from opencorporates.com; the search endpoint needs search entitlement.','docs-only'],
+    ['Fylings (Africa ~21)','FYLINGS_API_KEY','https://www.fylings.com/api','Free Bearer key (~100/mo) from the Fylings dashboard. Pan-African aggregator.','docs-only'],
+    ['CIPC (ZA)','CIPC_API_KEY or CIPC_APP_KEY + CIPC_APP_SECRET + CIPC_TOKEN_URL','https://api.cipc.co.za','OAuth2 via https://developer.cipc.co.za.','docs-only'],
+    ['CAC (NG)','CAC_API_KEY (+ CAC_ENDPOINT / CAC_TOKEN_URL)','https://api.cac.gov.ng','Official CAC VAS or an integrator (e.g. Mono, FastCAC). Endpoint varies by provider.','docs-only'],
+    ['BRS (KE)','BRS_API_KEY (+ BRS_ENDPOINT / BRS_TOKEN_URL)','https://brs.ecitizen.go.ke','No confirmed free public API — portal/reseller access.','uncertain'],
+    ['RGD (GH)','RGD_API_KEY (+ RGD_ENDPOINT / RGD_TOKEN_URL)','https://orc.gov.gh','No confirmed free public API — portal/reseller access.','uncertain'],
+    ['BRELA (TZ)','BRELA_API_KEY (+ BRELA_ENDPOINT / BRELA_TOKEN_URL)','https://www.brela.go.tz','No confirmed free public API — portal/reseller access.','uncertain'],
+  ];
+  const code=s=>'<code class="small">'+e(s)+'</code>';
+  const body=rows.map(r=>tr(['<strong>'+e(r[0])+'</strong>',code(r[1]),code(r[2]),e(r[3])+' <span class="pill">'+e(r[4])+'</span>']));
+  return note('Add each adapter’s env keys to your local .env (for npm run icp:probe) or to Render, then raise its per-source cap above 0 in the Config tab. Run npm run icp:probe to make one live call per configured source. Status: docs-only = built from provider docs, not yet live-verified; placeholder/uncertain = no confirmed public API.')+
+    table(['Adapter','Env keys','Endpoint / register','How to get · status'],body);
 }
 
 

@@ -30,3 +30,12 @@ test('icp docs search filters entries (hit and miss)', () => {
   const miss = workspacePage('icp-agent', fakeWs(), { icpTab:'docs', icpDocsQuery:'zzzznotfound' }, {});
   assert.match(miss, /No docs match/);
 });
+
+test('icp-agent Adapters tab renders the per-adapter setup reference', () => {
+  const html = workspacePage('icp-agent', fakeWs(), { icpTab:'adapters' }, {});
+  assert.match(html, /data-value="adapters"/);
+  assert.match(html, /Companies House/);
+  assert.match(html, /OPENCORPORATES_API_KEY/);
+  assert.match(html, /api\.opencorporates\.com/);
+  assert.match(html, /icp:probe/);
+});
