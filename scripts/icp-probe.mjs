@@ -11,6 +11,11 @@
 // the parsed identifier/name/status (or the precise error) so an unverified parser can be locked down.
 // Nothing is written to the DB and no run is created; this is read-only against the providers.
 import {createInvoker} from '../icpInvoke.mjs';
+import {enforceTlsVerification} from '../db.mjs';
+
+// Match the server's invariant: never let an inherited NODE_TLS_REJECT_UNAUTHORIZED=0 disable
+// certificate verification on calls that carry provider keys. Enforce it before any request.
+if(enforceTlsVerification()) console.log('Note: NODE_TLS_REJECT_UNAUTHORIZED=0 was inherited; TLS verification is enforced regardless.');
 
 const arg=(name,def)=>{const m=process.argv.find(a=>a.startsWith('--'+name+'='));return m?m.slice(name.length+3):def;};
 const name=arg('name','Apple Inc');
