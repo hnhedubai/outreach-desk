@@ -1,7 +1,7 @@
 // Step 4b locks: real invokers behind an injected fetch — configured calls, not-configured guards.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, parseCAC, parseBRS, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
+import {createInvoker, parseAbr, parseOC, parseCH, parseSirene, parseGbiz, parseFylings, parseCIPC, parseCAC, parseBRS, parseRGD, fyCountry, ocJurisdiction} from '../icpInvoke.mjs';
 
 const okFetch = (payload, capture) => async (url, opts) => { capture && capture(url, opts); return { ok: true, status: 200, json: async () => payload }; };
 const failFetch = (status) => async () => ({ ok: false, status, json: async () => ({}) });
@@ -341,4 +341,31 @@ test('BRS uses a Bearer GET on the search endpoint', async () => {
 test('BRS without a key is not-configured (refunds)', async () => {
   const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
   await assert.rejects(() => invoke('BRS', { query: 'x' }), /not-configured: BRS/);
+});
+
+const RGD_JSON = { data: [{ registrationNumber: 'CS-12345', companyName: 'MTN GHANA', status: 'Active' }] };
+
+test('parseRGD tolerates list and single-object shapes', () => {
+  const r = parseRGD(RGD_JSON);
+  assert.equal(r.company_number, 'CS-12345');
+  assert.equal(r.name, 'MTN GHANA');
+  assert.equal(r.jurisdiction, 'gh');
+  assert.equal(r.found, true);
+  assert.equal(parseRGD({ companyNumber: 'CN-9', name: 'X' }).company_number, 'CN-9');
+  assert.equal(parseRGD({ data: [] }).found, false);
+});
+
+test('RGD uses a Bearer GET on the search endpoint', async () => {
+  let seen;
+  const fetchFn = async (url, opts) => { seen = { url, opts }; return { ok: true, status: 200, json: async () => RGD_JSON }; };
+  const invoke = createInvoker({ env: { RGD_API_KEY: 'gk' }, fetchFn });
+  const r = await invoke('RGD', { query: 'MTN Ghana' });
+  assert.ok(seen.url.includes('/companies/search?'));
+  assert.equal(seen.opts.headers.Authorization, 'Bearer gk');
+  assert.equal(r.company_number, 'CS-12345');
+});
+
+test('RGD without a key is not-configured (refunds)', async () => {
+  const invoke = createInvoker({ env: {}, fetchFn: okFetch({}) });
+  await assert.rejects(() => invoke('RGD', { query: 'x' }), /not-configured: RGD/);
 });

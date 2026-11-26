@@ -8,7 +8,7 @@ export const REGISTRY_ROUTING = {
   AU: ['ABR', 'ASIC'], 'AU-SA-land': ['SAILIS'],
   GB: ['COMPANIES_HOUSE', 'OC'], UK: ['COMPANIES_HOUSE', 'OC'], FR: ['SIRENE', 'OC'], JP: ['GBIZINFO', 'OC'],
   // Pan-African aggregator (Fylings) first, OpenCorporates fallback, for the markets Fylings covers.
-  ZA: ['CIPC', 'FYLINGS', 'OC'], NG: ['CAC', 'FYLINGS', 'OC'], KE: ['BRS', 'FYLINGS', 'OC'], GH: ['FYLINGS', 'OC'], TZ: ['FYLINGS', 'OC'],
+  ZA: ['CIPC', 'FYLINGS', 'OC'], NG: ['CAC', 'FYLINGS', 'OC'], KE: ['BRS', 'FYLINGS', 'OC'], GH: ['RGD', 'FYLINGS', 'OC'], TZ: ['FYLINGS', 'OC'],
   UG: ['FYLINGS', 'OC'], ZM: ['FYLINGS', 'OC'], MU: ['FYLINGS', 'OC'], SN: ['FYLINGS', 'OC'], AO: ['FYLINGS', 'OC'],
   NA: ['FYLINGS', 'OC'], MW: ['FYLINGS', 'OC'], MG: ['FYLINGS', 'OC'], SC: ['FYLINGS', 'OC'], BF: ['FYLINGS', 'OC'],
   TG: ['FYLINGS', 'OC'], NE: ['FYLINGS', 'OC'], GA: ['FYLINGS', 'OC'], TD: ['FYLINGS', 'OC'], CG: ['FYLINGS', 'OC'],
@@ -19,7 +19,7 @@ export const LIQUID_MODEL = 'd1.2-ultra';
 export function defaultIcpConfig() {
   return {
     enabled: false, batchSize: 10, maxCreditsPerDay: 50, maxBatchesPerDay: 5, confidenceThreshold: 70,
-    perSourceCaps: { ABR: 0, ASIC: 0, SAILIS: 0, OC: 0, COMPANIES_HOUSE: 0, SIRENE: 0, GBIZINFO: 0, FYLINGS: 0, CIPC: 0, CAC: 0, BRS: 0, Exa: 10, Perplexity: 1, LimaData: 4, Reoon: 5, Jev: 0, Liquid: 0 },
+    perSourceCaps: { ABR: 0, ASIC: 0, SAILIS: 0, OC: 0, COMPANIES_HOUSE: 0, SIRENE: 0, GBIZINFO: 0, FYLINGS: 0, CIPC: 0, CAC: 0, BRS: 0, RGD: 0, Exa: 10, Perplexity: 1, LimaData: 4, Reoon: 5, Jev: 0, Liquid: 0 },
     registries: REGISTRY_ROUTING, dealTemplates: [...APPROVED_DEAL_TEMPLATES], liquid: { model: LIQUID_MODEL },
   };
 }

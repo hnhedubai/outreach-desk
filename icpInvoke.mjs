@@ -181,6 +181,17 @@ export function parseBRS(payload) {
   return { count: arr.length, company_number: num, name, status, jurisdiction: 'ke', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
 }
 
+// Ghana ORC/RGD (Office of the Registrar of Companies): JSON company record. Endpoint/field names
+// vary by the RGD developer portal, so this is tolerant across the known aliases.
+export function parseRGD(payload) {
+  const arr = Array.isArray(payload) ? payload : (payload?.data || payload?.companies || payload?.results || payload?.item || ((payload?.registrationNumber || payload?.companyNumber || payload?.rcNumber || payload?.companyName || payload?.name) ? [payload] : []));
+  const first = arr[0] || {};
+  const num = String(first.registrationNumber || first.companyNumber || first.rcNumber || first.businessNumber || first.number || '').trim();
+  const name = first.companyName || first.name || first.tradeName || '';
+  const status = first.status || first.companyStatus || first.entityStatus || '';
+  return { count: arr.length, company_number: num, name, status, jurisdiction: 'gh', url: '', claim: num ? (name + ' · ' + num) : '', found: !!num };
+}
+
 export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 20000 } = {}) {
   // A hung provider would stall the worker callback and trigger QStash retries; bound every call.
   async function post(url, headers, body) { return json(await fetchFn(url, { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })); }
@@ -294,6 +305,14 @@ export function createInvoker({ fetchFn = fetch, env = process.env, timeoutMs = 
         const bR = await fetchFn(bBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + bToken }, signal: AbortSignal.timeout(timeoutMs) });
         if (!bR || !bR.ok) throw new Error('HTTP ' + (bR && bR.status));
         return parseBRS(await bR.json());
+      }
+      case 'RGD': {
+        // Ghana ORC/RGD: bearer token (RGD_API_KEY) or OAuth app-credentials (needs RGD_TOKEN_URL). JSON search.
+        const gToken = await bearer('RGD');
+        const gBase = (env.RGD_ENDPOINT || 'https://orc.gov.gh/api').replace(/\/+$/, '');
+        const gR = await fetchFn(gBase + '/companies/search?' + new URLSearchParams({ q: input.query || '' }).toString(), { method: 'GET', headers: { Authorization: 'Bearer ' + gToken }, signal: AbortSignal.timeout(timeoutMs) });
+        if (!gR || !gR.ok) throw new Error('HTTP ' + (gR && gR.status));
+        return parseRGD(await gR.json());
       }
       case 'ASIC': case 'SAILIS': {
         const keyName = name + '_API_KEY';
