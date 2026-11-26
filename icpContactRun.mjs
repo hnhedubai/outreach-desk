@@ -1,25 +1,37 @@
 // Contact Finder wiring — binds the real providers into the icpContact orchestration.
-// findEmail/verify/discoverDirectors are injectable, so tests can drive the whole flow with fakes;
-// contactFinderDeps() produces the production binding (EXA + Firecrawl discovery, LimaData email,
-// Reoon verify). Costs (LimaData 4, Reoon 1) are attached so the caller's recordCost hits the ledger.
+// Providers are selectable via config.contactProviders: ['limadata'], ['fullenrich'], or both.
+// findEmail runs the enabled providers in order and returns the first match (summing credits);
+// verify is always Reoon. Costs (LimaData 4, FullEnrich 1, Reoon 1) ride on the result so the
+// caller's recordCost hits the ledger. Everything is injectable → tested without network.
 import {findContacts} from './icpContact.mjs';
-import {discoverDirectors, exaPeopleSearch, firecrawlTeamScrape} from './icpPeople.mjs';
+import {discoverDirectors, exaPeopleSearch, firecrawlTeamScrape, splitName, fullEnrichEmail} from './icpPeople.mjs';
 import {findLimaEmail, verifyReoonEmail} from './research-providers.mjs';
 
-const LIMA_COST = 4, REOON_COST = 1;
+const EMAIL_PROVIDERS = {
+  limadata: async (name, domain, { env }) => ({ ...(await findLimaEmail(name, domain)), provider: 'LimaData', credits: 4 }),
+  fullenrich: async (name, domain, { env, fetchFn }) => { const { first, last } = splitName(name); return fullEnrichEmail({ firstName: first, lastName: last, domain }, { env, fetchFn }); },
+};
 
-export function contactFinderDeps({ env = process.env, fetchFn = fetch } = {}) {
+export function contactFinderDeps({ env = process.env, fetchFn = fetch, providers = ['limadata'] } = {}) {
+  const enabled = (Array.isArray(providers) ? providers : ['limadata']).filter((p) => EMAIL_PROVIDERS[p]);
   return {
     discoverDirectors: (company) => discoverDirectors({
       company,
       exaPeople: (c) => exaPeopleSearch((c.name || c.domain) + ' board directors executives', { env, fetchFn }).catch(() => []),
       firecrawlTeam: (c) => firecrawlTeamScrape(c, { env, fetchFn }).catch(() => []),
     }),
-    findEmail: async (name, domain) => ({ ...(await findLimaEmail(name, domain)), credits: LIMA_COST }),
-    verify: async (email) => { const r = await verifyReoonEmail(email); return { status: r.status, safeToSend: r.safeToSend, credits: REOON_COST }; },
+    findEmail: async (name, domain) => {
+      let credits = 0, last = { outcome: 'no_result', email: '' };
+      for (const p of enabled) {
+        try { const r = await EMAIL_PROVIDERS[p](name, domain, { env, fetchFn }); credits += r.credits || 0; if (r.outcome === 'match' && r.email) return { ...r, credits }; last = { ...r }; }
+        catch { /* provider unavailable → try the next */ }
+      }
+      return { ...last, credits };
+    },
+    verify: async (email) => { const r = await verifyReoonEmail(email); return { status: r.status, safeToSend: r.safeToSend, credits: 1 }; },
   };
 }
 
-export async function runContactFinder({ company, maxContacts = 3, recordCost, attach, deps = contactFinderDeps() } = {}) {
-  return findContacts({ company, maxContacts, recordCost, attach, ...deps });
+export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], recordCost, attach, deps } = {}) {
+  return findContacts({ company, maxContacts, recordCost, attach, ...(deps || contactFinderDeps({ providers })) });
 }

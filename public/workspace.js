@@ -245,8 +245,11 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
      '<label class="check">'+check('enabled',c.enabled)+'<span> Enable the ICP Research Agent (runs invisibly on project changes)</span></label>'+
      '<label>Batch size'+select('batchSize',[['5',5],['10',10],['20',20],['25',25]],c.batchSize??10)+'</label>'+
      '<label>Max credits/day<input type="number" name="maxCreditsPerDay" min="1" max="50" value="'+(c.maxCreditsPerDay??50)+'"></label>'+
-     '<label>Confidence threshold (matures over time)<input type="number" name="confidenceThreshold" min="0" max="100" value="'+(c.confidenceThreshold??70)+'"></label>'+
-     '<input type="hidden" name="dealTemplates" value="'+e((c.dealTemplates||[]).join(','))+'">'+
+      '<label>Confidence threshold (matures over time)<input type="number" name="confidenceThreshold" min="0" max="100" value="'+(c.confidenceThreshold??70)+'"></label>'+
+      '<div class="nav-label">Contact Finder — email providers</div>'+
+      '<label class="check">'+check('cp_limadata',(c.contactProviders||[]).includes('limadata'))+'<span> LimaData (4 credits)</span></label>'+
+      '<label class="check">'+check('cp_fullenrich',(c.contactProviders||[]).includes('fullenrich'))+'<span> FullEnrich (1 credit)</span></label>'+
+      '<input type="hidden" name="dealTemplates" value="'+e((c.dealTemplates||[]).join(','))+'">'+
      '<input type="hidden" name="liquidModel" value="'+e((c.liquid&&c.liquid.model)||'')+'">','Save ICP config'));
     const docs=card('Documentation',icpDocsHtml(ui));
     const adapters=card('Registry & provider adapters',icpAdaptersHtml());

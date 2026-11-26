@@ -1,7 +1,7 @@
 // Contact Finder discovery locks: merge/dedup, EXA+Firecrawl composer resilience, provider fetchers.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mergePeople, discoverDirectors, exaPeopleSearch, firecrawlTeamScrape} from '../icpPeople.mjs';
+import {mergePeople, discoverDirectors, exaPeopleSearch, firecrawlTeamScrape, splitName, extractFullEnrichEmail, fullEnrichEmail} from '../icpPeople.mjs';
 
 test('mergePeople dedups by name across lists', () => {
   const m = mergePeople([[{ name: 'Jane Doe', title: 'CFO' }, { name: 'John Roe', title: 'Director' }], [{ name: 'jane doe', title: 'Chief Financial Officer' }]]);
@@ -39,4 +39,44 @@ test('firecrawlTeamScrape returns extracted people and guards on key/domain', as
   assert.deepEqual(people, [{ name: 'Sue Smith', title: 'Director' }]);
   assert.deepEqual(await firecrawlTeamScrape({ domain: '' }, { fetchFn, env: { FIRECRAWL_API_KEY: 'fk' } }), []);
   await assert.rejects(() => firecrawlTeamScrape({ domain: 'a.com' }, { fetchFn, env: {} }), /not-configured: FIRECRAWL_API_KEY/);
+});
+
+test('splitName + extractFullEnrichEmail parse the documented shapes', () => {
+  assert.deepEqual(splitName('Jane Q. Doe'), { first: 'Jane', last: 'Q. Doe' });
+  const fin = { status: 'FINISHED', data: [{ contact_info: { most_probable_work_email: { email: 'jane@acme.com', status: 'DELIVERABLE' } } }] };
+  assert.deepEqual(extractFullEnrichEmail(fin), { email: 'jane@acme.com', status: 'DELIVERABLE' });
+  assert.deepEqual(extractFullEnrichEmail({ status: 'FINISHED', data: [{ contact_info: { work_emails: [{ email: 'a@b.com', status: 'HIGH_PROBABILITY' }] } }] }), { email: 'a@b.com', status: 'HIGH_PROBABILITY' });
+});
+
+test('fullEnrichEmail POSTs, polls to FINISHED, returns the work email (1 credit)', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => {
+    calls.push(url);
+    if (opts.method === 'POST') return { ok: true, status: 200, json: async () => ({ enrichment_id: 'e1' }) };
+    return { ok: true, status: 200, json: async () => ({ status: 'FINISHED', data: [{ contact_info: { most_probable_work_email: { email: 'jane@acme.com', status: 'DELIVERABLE' } } }] }) };
+  };
+  const r = await fullEnrichEmail({ firstName: 'Jane', lastName: 'Doe', domain: 'acme.com' }, { fetchFn, env: { FULLENRICH_API_KEY: 'fe' }, sleep: async () => {} });
+  assert.equal(r.outcome, 'match');
+  assert.equal(r.email, 'jane@acme.com');
+  assert.equal(r.verifyStatus, 'DELIVERABLE');
+  assert.equal(r.credits, 1);
+  assert.ok(calls[0].endsWith('/contact/enrich/bulk'));
+  assert.ok(calls[1].includes('/contact/enrich/bulk/e1'));
+});
+
+test('fullEnrichEmail keeps polling through in-progress, then returns when FINISHED', async () => {
+  let n = 0;
+  const fetchFn = async (url, opts) => {
+    if (opts.method === 'POST') return { ok: true, status: 200, json: async () => ({ enrichment_id: 'e2' }) };
+    n++;
+    if (n < 3) return { ok: false, status: 400, json: async () => ({ code: 'error.enrichment.in_progress' }) };
+    return { ok: true, status: 200, json: async () => ({ status: 'FINISHED', data: [{ contact_info: { work_emails: [{ email: 'x@y.com', status: 'DELIVERABLE' }] } }] }) };
+  };
+  const r = await fullEnrichEmail({ firstName: 'A', lastName: 'B', domain: 'y.com' }, { fetchFn, env: { FULLENRICH_API_KEY: 'k' }, maxPolls: 5, sleep: async () => {} });
+  assert.equal(r.outcome, 'match');
+  assert.equal(r.email, 'x@y.com');
+});
+
+test('fullEnrichEmail guards on the key', async () => {
+  await assert.rejects(() => fullEnrichEmail({ firstName: 'A', lastName: 'B', domain: 'c.com' }, { fetchFn: async () => ({ ok: true, json: async () => ({}) }), env: {} }), /not-configured: FULLENRICH_API_KEY/);
 });

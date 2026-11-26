@@ -4,6 +4,45 @@
 // NOT live-verified; the parse is tolerant. Tests inject fakes.
 const timeout = (ms) => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
 
+// Split a full name into first/last (FullEnrich needs first_name + last_name).
+export function splitName(full = '') {
+  const p = String(full || '').trim().split(/\s+/);
+  return { first: p[0] || '', last: p.slice(1).join(' ') };
+}
+
+// Extract the best work email from a FullEnrich GET result (most_probable_work_email, else work_emails[0]).
+export function extractFullEnrichEmail(j) {
+  const rec = (j?.data || [])[0];
+  const ci = rec?.contact_info || {};
+  const mp = ci.most_probable_work_email || {};
+  const email = mp.email || (Array.isArray(ci.work_emails) ? (ci.work_emails[0]?.email || '') : '');
+  return { email: String(email || '').trim(), status: String(mp.status || (ci.work_emails?.[0]?.status) || '').trim() };
+}
+
+// FullEnrich Enrich API: POST bulk (1 credit/work email) → poll GET until FINISHED. Webhook is the
+// recommended path but needs a public callback; for on-demand single lookups we poll a few times.
+export async function fullEnrichEmail({ firstName, lastName, domain }, { fetchFn = fetch, env = process.env, maxPolls = 5, delayMs = 1500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  if (!env.FULLENRICH_API_KEY) throw new Error('not-configured: FULLENRICH_API_KEY');
+  const base = (env.FULLENRICH_ENDPOINT || 'https://app.fullenrich.com/api/v2').replace(/\/+$/, '');
+  const headers = { Authorization: 'Bearer ' + env.FULLENRICH_API_KEY, 'content-type': 'application/json' };
+  const body = { name: `${firstName} ${lastName}`.trim(), data: [{ first_name: firstName, last_name: lastName, domain, enrich_fields: ['contact.work_emails'] }] };
+  const post = await fetchFn(base + '/contact/enrich/bulk', { method: 'POST', signal: timeout(30000), headers, body: JSON.stringify(body) });
+  if (!post || !post.ok) throw new Error('HTTP ' + (post && post.status));
+  const { enrichment_id } = await post.json();
+  if (!enrichment_id) throw new Error('fullenrich: no enrichment_id');
+  for (let i = 0; i < maxPolls; i++) {
+    if (i) await sleep(delayMs);
+    const g = await fetchFn(base + '/contact/enrich/bulk/' + encodeURIComponent(enrichment_id), { method: 'GET', signal: timeout(30000), headers });
+    if (g && g.ok) {
+      const j = await g.json();
+      if (j?.status === 'FINISHED') { const { email, status } = extractFullEnrichEmail(j); return { outcome: email ? 'match' : 'no_result', email, verifyStatus: status, provider: 'FullEnrich', credits: 1 }; }
+      if (j?.status === 'CANCELED' || j?.status === 'CREDITS_INSUFFICIENT') return { outcome: 'no_result', email: '', provider: 'FullEnrich', credits: 0 };
+    }
+    // 400 error.enrichment.in_progress → keep polling
+  }
+  return { outcome: 'no_result', email: '', provider: 'FullEnrich', credits: 1 };
+}
+
 // Merge multiple [{name,title}] lists, dedup by lowercased name.
 export function mergePeople(lists = []) {
   const seen = new Set(), out = [];

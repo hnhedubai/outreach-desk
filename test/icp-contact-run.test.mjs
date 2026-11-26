@@ -36,3 +36,21 @@ test('contactFinderDeps produces the three injectable bindings', () => {
   assert.equal(typeof d.findEmail, 'function');
   assert.equal(typeof d.verify, 'function');
 });
+
+test('contactFinderDeps [fullenrich] routes findEmail to FullEnrich (fake fetch, no network)', async () => {
+  const fetchFn = async (url, opts) => opts.method === 'POST'
+    ? { ok: true, status: 200, json: async () => ({ enrichment_id: 'e' }) }
+    : { ok: true, status: 200, json: async () => ({ status: 'FINISHED', data: [{ contact_info: { most_probable_work_email: { email: 'j@acme.com', status: 'DELIVERABLE' } } }] }) };
+  const deps = contactFinderDeps({ env: { FULLENRICH_API_KEY: 'k' }, fetchFn, providers: ['fullenrich'] });
+  const r = await deps.findEmail('Jane Doe', 'acme.com');
+  assert.equal(r.outcome, 'match');
+  assert.equal(r.email, 'j@acme.com');
+  assert.equal(r.credits, 1);
+});
+
+test('contactFinderDeps with no known providers returns no_result and spends nothing', async () => {
+  const deps = contactFinderDeps({ env: {}, fetchFn: async () => ({ ok: true, status: 200, json: async () => ({}) }), providers: ['nope'] });
+  const r = await deps.findEmail('Jane', 'acme.com');
+  assert.equal(r.outcome, 'no_result');
+  assert.equal(r.credits, 0);
+});

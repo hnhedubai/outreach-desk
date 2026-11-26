@@ -27,3 +27,12 @@ test('icp-config-update rejects off-whitelist batch size (falls back to default)
   perform(state, 'icp-config-update', { workspace:'grynh2', config:{ batchSize:7 } });
   assert.equal(wsOf(state).icpConfig.batchSize, defaultIcpConfig().batchSize);
 });
+
+test('icp-config-update validates contactProviders to the known set (dedup, default)', () => {
+  const state = createState();
+  perform(state, 'icp-config-update', { workspace:'grynh2', config:{ contactProviders:['limadata','fullenrich','bogus','limadata'] } });
+  assert.deepEqual(wsOf(state).icpConfig.contactProviders, ['limadata','fullenrich']);
+  perform(state, 'icp-config-update', { workspace:'grynh2', config:{ contactProviders:['bogus'] } });
+  assert.deepEqual(wsOf(state).icpConfig.contactProviders, ['limadata']); // unknown-only → default
+  assert.deepEqual(defaultIcpConfig().contactProviders, ['limadata']);
+});

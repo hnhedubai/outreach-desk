@@ -995,7 +995,7 @@ async function onSubmit(event){
    return;
   }
   if(kind==='icp-config'){
-    const config={enabled:isChecked(data,'enabled'),batchSize:Number(data.batchSize),maxCreditsPerDay:Number(data.maxCreditsPerDay),confidenceThreshold:Number(data.confidenceThreshold),dealTemplates:String(data.dealTemplates||'').split(',').filter(Boolean),liquid:{model:data.liquidModel||''}};
+    const config={enabled:isChecked(data,'enabled'),batchSize:Number(data.batchSize),maxCreditsPerDay:Number(data.maxCreditsPerDay),confidenceThreshold:Number(data.confidenceThreshold),contactProviders:[isChecked(data,'cp_limadata')&&'limadata',isChecked(data,'cp_fullenrich')&&'fullenrich'].filter(Boolean),dealTemplates:String(data.dealTemplates||'').split(',').filter(Boolean),liquid:{model:data.liquidModel||''}};
     await action('icp-config-update',{config},{message:'ICP config saved.'});return;
   }
   const r=route();
