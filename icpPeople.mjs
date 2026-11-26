@@ -24,7 +24,7 @@ export function extractFullEnrichEmail(j) {
 // FullEnrich Enrich API: POST bulk (work email 1 cr; +10 if mobile requested) → poll GET until FINISHED.
 // Webhook is their recommended path; for on-demand single lookups we poll a few times. Credits come from
 // the result's cost.credits when present (falls back to 1).
-export async function fullEnrichEmail({ firstName, lastName, domain }, { fetchFn = fetch, env = process.env, includeMobile = false, maxPolls = 5, delayMs = 1500, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export async function fullEnrichEmail({ firstName, lastName, domain }, { fetchFn = fetch, env = process.env, includeMobile = false, maxPolls = 3, delayMs = 1000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   if (!env.FULLENRICH_API_KEY) throw new Error('not-configured: FULLENRICH_API_KEY');
   const base = (env.FULLENRICH_ENDPOINT || 'https://app.fullenrich.com/api/v2').replace(/\/+$/, '');
   const headers = { Authorization: 'Bearer ' + env.FULLENRICH_API_KEY, 'content-type': 'application/json' };
@@ -37,7 +37,7 @@ export async function fullEnrichEmail({ firstName, lastName, domain }, { fetchFn
   if (!enrichment_id) throw new Error('fullenrich: no enrichment_id');
   for (let i = 0; i < maxPolls; i++) {
     if (i) await sleep(delayMs);
-    const g = await fetchFn(base + '/contact/enrich/bulk/' + encodeURIComponent(enrichment_id), { method: 'GET', signal: timeout(30000), headers });
+    const g = await fetchFn(base + '/contact/enrich/bulk/' + encodeURIComponent(enrichment_id), { method: 'GET', signal: timeout(10000), headers });
     if (g && g.ok) {
       const j = await g.json();
       if (j?.status === 'FINISHED') {

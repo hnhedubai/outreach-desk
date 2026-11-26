@@ -96,3 +96,17 @@ test('findContacts skips Reoon when the provider already returned a deliverable 
   assert.equal(verifyCalls, 0);
   assert.equal(res.contacts[0].status, 'DELIVERABLE');
 });
+
+test('findContacts keeps a found email when Reoon verify throws (never discards a paid result)', async () => {
+  const attached = [];
+  await findContacts({
+    company: { domain: 'acme.com' },
+    discoverDirectors: async () => [{ name: 'Jane', title: 'CFO' }],
+    findEmail: async () => ({ outcome: 'match', email: 'j@acme.com', provider: 'LimaData', credits: 4 }),
+    verify: async () => { throw new Error('Reoon down'); },
+    attach: (c) => attached.push(c),
+  });
+  assert.equal(attached.length, 1);
+  assert.equal(attached[0].email, 'j@acme.com');
+  assert.equal(attached[0].status, 'unverified');
+});

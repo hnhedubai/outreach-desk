@@ -59,8 +59,8 @@ export async function findContacts({
     let status = found.verifyStatus || 'unverified';
     // Verify only when the provider didn't already return a deliverable status — avoid double credit spend.
     if (verify && !DELIVERED.has(String(found.verifyStatus || '').toUpperCase())) {
-      const v = await verify(found.email); status = (v && v.status) || status;
-      if (v && v.credits) await recordCost?.({ tool: 'Reoon', units: 1, credits: v.credits, committed: true });
+      try { const v = await verify(found.email); status = (v && v.status) || status; if (v && v.credits) await recordCost?.({ tool: 'Reoon', units: 1, credits: v.credits, committed: true }); }
+      catch { /* Reoon unavailable → keep the found email (mark unverified) rather than discard a paid result */ }
     }
     const contact = { name: p.name, title: p.title, email: found.email, linkedin: found.linkedin || (existing && existing.linkedin) || '', phone: found.phone || (existing && existing.phone) || '', status, emailSource: found.provider || 'LimaData', nameSource: 'EXA+Firecrawl' };
     await attach?.(contact);
