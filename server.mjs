@@ -56,6 +56,8 @@ export async function createApp({db:providedDb,dataDir:providedDataDir,port:requ
  await mkdir(dataDir,{recursive:true});
  initSessions(dataDir);
  const store=await openStore({providedDb,dataDir});
+ // Per-lead in-flight guard so a double-click cannot submit the same enrichment twice to the services.
+ const activeContactLeads=new Set();
  const auth=await ensureAuth(dataDir);
  await ensureAdminPassword(dataDir,process.env.OUTREACH_ADMIN_PASSWORD);
 await store.seed(JSON.stringify(createState()));
@@ -747,28 +749,37 @@ function exportAudit(ws,project,from,to,format){
     const p=ws?.projects.find(x=>x.id===input.project);
     const l=p?.leads.find(x=>x.id===input.lead);
     if(!l)throw requestError(404,'Lead unavailable.');
-    const cfg=ws.icpConfig||defaultIcpConfig();
-    const budget=Math.max(0,Number(cfg.contactDailyBudget)||0);
-    if(await store.contactCreditsToday()>=budget)throw requestError(429,'Contact Finder daily budget reached for today.');
-    const collected=[];
-    const found=await runContactFinder({
-      company:{domain:l.domain,name:l.name},
-      providers:cfg.contactProviders||['limadata'],
-      mobile:!!cfg.contactIncludeMobile,
-      recordCost:(e)=>store.recordIcpCost({runId:'contact',tool:e.tool,units:e.units||1,credits:e.credits,committed:true}),
-      attach:(c)=>collected.push(c),
-    });
-    if(!collected.length){send(res,200,{ok:true,added:0,attempted:found.attempted||0,contacts:[]});return;}
-    let saved=false,out=null;
-    for(let attempt=0;attempt<4&&!saved;attempt++){
-      const s2=await load();
-      out=perform(s2,'icp-contacts-add',{workspace:ws.id,project:p.id,lead:l.id,contacts:collected});
-      reconcileAssignments(s2);
-      const previous=s2.revision;s2.revision++;
-      saved=await store.save(s2.revision,encodeState(s2),previous);
-      if(!saved&&attempt===3)throw requestError(409,'Concurrent write conflict. Please retry.');
-    }
-    send(res,200,{ok:true,...out});return;
+    const leadKey=ws.id+':'+p.id+':'+l.id;
+    if(activeContactLeads.has(leadKey))throw requestError(409,'A decision-maker search is already running for this lead.');
+    activeContactLeads.add(leadKey);
+    try{
+      const cfg=ws.icpConfig||defaultIcpConfig();
+      const budget=Math.max(0,Number(cfg.contactDailyBudget)||0);
+      if(await store.contactCreditsToday()>=budget)throw requestError(429,'Contact Finder daily budget reached for today.');
+      const collected=[];
+      // Network happens here, BEFORE any state write — no DB transaction/row lock is held across provider calls.
+      const found=await runContactFinder({
+        company:{domain:l.domain,name:l.name},
+        providers:cfg.contactProviders||['limadata'],
+        mobile:!!cfg.contactIncludeMobile,
+        existingContacts:l.contacts||[],
+        alreadyAttempted:(name,domain)=>store.alreadyAttemptedToday(domain,name),
+        recordAttempt:(name,domain)=>store.recordContactAttempt(domain,name,'contact'),
+        recordCost:(e)=>store.recordIcpCost({runId:'contact',tool:e.tool,units:e.units||1,credits:e.credits,committed:true}),
+        attach:(c)=>collected.push(c),
+      });
+      if(!collected.length){send(res,200,{ok:true,added:0,attempted:found.attempted||0,skipped:found.skipped||0,contacts:[]});return;}
+      let saved=false,out=null;
+      for(let attempt=0;attempt<4&&!saved;attempt++){
+        const s2=await load();
+        out=perform(s2,'icp-contacts-add',{workspace:ws.id,project:p.id,lead:l.id,contacts:collected});
+        reconcileAssignments(s2);
+        const previous=s2.revision;s2.revision++;
+        saved=await store.save(s2.revision,encodeState(s2),previous);
+        if(!saved&&attempt===3)throw requestError(409,'Concurrent write conflict. Please retry.');
+      }
+      send(res,200,{ok:true,...out});return;
+    }finally{activeContactLeads.delete(leadKey);}
   }
   if(u.pathname==='/api/search'){
     requirePost(req);

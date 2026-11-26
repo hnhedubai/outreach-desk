@@ -28,23 +28,43 @@ export function selectDirectors(people = [], { maxContacts = 3 } = {}) {
   return out;
 }
 
+// A contact already "has" a usable email if it has one that isn't a verified-invalid result
+// (valid/safe/catch-all/role all count) → we must NOT re-spend to find it again.
+export function hasUsableEmail(c) {
+  return !!(c && c.email) && c.emailVerified !== false;
+}
+function samePerson(c, p) {
+  return String(c && c.name || '').trim().toLowerCase() === String(p && p.name || '').trim().toLowerCase();
+}
+const DELIVERED = new Set(['DELIVERABLE', 'HIGH_PROBABILITY']);
+
 export async function findContacts({
   company, discoverDirectors, findEmail, verify, attach, recordCost,
+  existingContacts = [], alreadyAttempted, recordAttempt,
   maxContacts = 3,
 } = {}) {
   if (!company || !company.domain) return { contacts: [], error: 'no-domain' };
-  const people = await discoverDirectors(company); // Firecrawl → [{name,title}]
+  const people = await discoverDirectors(company); // EXA + Firecrawl → [{name,title}]
   const directors = selectDirectors(people, { maxContacts });
   const contacts = [];
+  let skipped = 0;
   for (const p of directors) {
-    const found = await findEmail(p.name, company.domain); // LimaData → {outcome,email}
-    if (found && found.credits) await recordCost?.({ tool: 'LimaData', units: 1, credits: found.credits, committed: true });
+    const existing = existingContacts.find((c) => samePerson(c, p));
+    if (existing && hasUsableEmail(existing)) { skipped++; continue; } // already hold a usable email — do not re-query
+    if (alreadyAttempted && await alreadyAttempted(p.name, company.domain)) { skipped++; continue; } // already asked the services today — no duplicate submission
+    const found = await findEmail(p.name, company.domain); // first provider that returns a work email wins (no second provider queried)
+    await recordAttempt?.(p.name, company.domain); // remember the attempt even on no_result, so we don't re-spend same-day
+    if (found && found.credits) await recordCost?.({ tool: found.provider || 'LimaData', units: 1, credits: found.credits, committed: true });
     if (!found || found.outcome !== 'match' || !found.email) continue;
-    const v = verify ? await verify(found.email) : { status: 'unverified' };
-    if (v && v.credits) await recordCost?.({ tool: 'Reoon', units: 1, credits: v.credits, committed: true });
-    const contact = { name: p.name, title: p.title, email: found.email, linkedin: found.linkedin || '', phone: found.phone || '', status: (v && v.status) || 'unverified', emailSource: found.provider || 'LimaData', nameSource: 'EXA+Firecrawl' };
+    let status = found.verifyStatus || 'unverified';
+    // Verify only when the provider didn't already return a deliverable status — avoid double credit spend.
+    if (verify && !DELIVERED.has(String(found.verifyStatus || '').toUpperCase())) {
+      const v = await verify(found.email); status = (v && v.status) || status;
+      if (v && v.credits) await recordCost?.({ tool: 'Reoon', units: 1, credits: v.credits, committed: true });
+    }
+    const contact = { name: p.name, title: p.title, email: found.email, linkedin: found.linkedin || (existing && existing.linkedin) || '', phone: found.phone || (existing && existing.phone) || '', status, emailSource: found.provider || 'LimaData', nameSource: 'EXA+Firecrawl' };
     await attach?.(contact);
     contacts.push(contact);
   }
-  return { contacts, attempted: directors.length };
+  return { contacts, attempted: directors.length, skipped };
 }

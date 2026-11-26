@@ -32,6 +32,6 @@ export function contactFinderDeps({ env = process.env, fetchFn = fetch, provider
   };
 }
 
-export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], mobile = false, recordCost, attach, deps } = {}) {
-  return findContacts({ company, maxContacts, recordCost, attach, ...(deps || contactFinderDeps({ providers, mobile })) });
+export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], mobile = false, existingContacts, alreadyAttempted, recordAttempt, recordCost, attach, deps } = {}) {
+  return findContacts({ company, maxContacts, existingContacts, alreadyAttempted, recordAttempt, recordCost, attach, ...(deps || contactFinderDeps({ providers, mobile })) });
 }

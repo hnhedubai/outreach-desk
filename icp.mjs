@@ -16,6 +16,15 @@ export const REGISTRY_ROUTING = {
 };
 export const LIQUID_MODEL = 'd1.2-ultra';
 
+// Contact Finder email providers — the single source of truth. Adding a new enrichment API = add an
+// entry here (id/label) + a matching fetcher in icpContactRun's EMAIL_PROVIDERS; validation and the
+// Config UI derive from this list automatically.
+export const CONTACT_PROVIDERS = [
+  { id: 'limadata', label: 'LimaData', credits: 4 },
+  { id: 'fullenrich', label: 'FullEnrich', credits: 1 },
+];
+export const contactProviderIds = () => CONTACT_PROVIDERS.map((p) => p.id);
+
 export function defaultIcpConfig() {
   return {
     enabled: false, batchSize: 10, maxCreditsPerDay: 50, maxBatchesPerDay: 5, confidenceThreshold: 70,
@@ -44,7 +53,7 @@ export function validateIcpConfig(input = {}) {
       if (v != null) cfg.perSourceCaps[k] = clamp(v, 0, 100000, base.perSourceCaps[k]);
     }
   }
-  if (Array.isArray(input.contactProviders)) { const known = new Set(['limadata', 'fullenrich']); cfg.contactProviders = [...new Set(input.contactProviders.filter(p => known.has(p)))]; if (!cfg.contactProviders.length) cfg.contactProviders = ['limadata']; }
+  if (Array.isArray(input.contactProviders)) { const known = new Set(contactProviderIds()); cfg.contactProviders = [...new Set(input.contactProviders.filter(p => known.has(p)))]; if (!cfg.contactProviders.length) cfg.contactProviders = ['limadata']; }
   cfg.contactIncludeMobile = !!input.contactIncludeMobile;
   cfg.contactDailyBudget = clamp(input.contactDailyBudget, 0, 200, base.contactDailyBudget);
   if (Array.isArray(input.dealTemplates)) cfg.dealTemplates = [...new Set(input.dealTemplates.filter(t => APPROVED_DEAL_TEMPLATES.includes(t)))];

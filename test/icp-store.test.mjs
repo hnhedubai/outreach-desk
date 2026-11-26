@@ -32,6 +32,9 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
     await store.recordIcpCost({ runId: 'contact', tool: 'LimaData', units: 1, credits: 4, committed: true });
     assert.equal(await store.contactCreditsToday(), 4, 'contact budget counts only run_id=contact');
     assert.equal(await store.icpCreditsSpentToday(), 7, 'the overall cap counts every source');
+    await store.recordContactAttempt('ACME.com', '  Jane Doe ', 'contact');
+    assert.equal(await store.alreadyAttemptedToday('acme.com', 'jane doe'), true, 'attempt recorded (domain/name normalized)');
+    assert.equal(await store.alreadyAttemptedToday('other.com', 'jane doe'), false, 'different domain not marked');
 
     // Queue reads + promotion lifecycle.
     await store.recordIcpFinding({ candidateId: 'c1', confidence: 80, decision: 'PENDING_REVIEW' });
