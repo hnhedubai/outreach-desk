@@ -1,7 +1,13 @@
 import {e,go,link,btn,header,card,empty,table,tr,blankRow,form,field,area,check,select,tabs,stat,bar,note,date,day,money,todayRows,icon,initialOf,glyphStyle,verifyBadge} from './ui.js';
 import {sanitizeHtml,htmlToText} from './sanitize.js';
 const settingsTabs=[['General','settings'],['Team','team'],['Do-not-contact','dnc'],['Usage & limits','usage'],['Audit export','audit']];
-const AI_AGENTS_URL='https://hblmg7ma.qwenwork.page/';
+// Vitalise AI Agents library — rendered natively in-app (the published page blocks framing).
+const AI_AGENTS_GROUPS=[
+ {category:'research',title:'Research & data',items:['ICP Research Agent','Buyer Persona Agent','Target Account Research Agent','Market Segmentation Agent','Prospect List Builder Agent','Company Finder Agent','Contact Finder Agent','Lead Qualification Agent','Lead Scoring Agent','Intent Signal Agent','Website Visitor Identification Agent','Job Change Trigger Agent','Hiring Signal Agent','Funding Signal Agent','Technology Stack Research Agent','Competitor Customer Finder Agent','Territory Planning Agent','Account Prioritization Agent','Email Verifier Agent','Contact Enrichment Agent','Company Enrichment Agent','LinkedIn Profile Enrichment Agent','CRM Data Cleanup Agent','Duplicate Detection Agent','List Segmentation Agent']},
+ {category:'outreach',title:'Messaging & outreach',items:['Cold Email Copywriter Agent','Subject Line Agent','Personalization Agent','First-Line Writer Agent','Value Proposition Agent','Offer Angle Agent','Call-to-Action Agent','Follow-Up Sequence Agent','Breakup Email Agent','LinkedIn DM Writer Agent','Connection Request Writer Agent','Voice Note Script Agent','Outbound Campaign Planner Agent','Multichannel Sequencing Agent','Send-Time Optimization Agent','A/B Testing Agent','Deliverability Audit Agent','Inbox Warm-Up Agent','Domain Reputation Agent','Spam Check Agent','Reply Categorization Agent','Positive Reply Handler Agent','Objection Handling Agent','Meeting Booking Agent','Calendar Coordination Agent']},
+ {category:'sales',title:'Sales execution',items:['No-Show Prevention Agent','Reminder Sequence Agent','Discovery Prep Agent','Lead Handoff Agent','SDR Script Agent','Call Opening Agent','Qualification Question Agent','Needs Analysis Agent','Pain Point Mapping Agent','Decision Maker Mapper Agent','Buying Committee Agent','Account Mapping Agent','Trigger-Based Outreach Agent','Reactivation Agent','Lost Lead Revival Agent','Referral Outreach Agent','Partner Prospecting Agent','Event Lead Follow-Up Agent','Webinar Lead Follow-Up Agent','Content Download Follow-Up Agent','Demo Request Qualification Agent','Inbound Lead Routing Agent','Lead Nurturing Agent','Newsletter Nurture Agent','Case Study Matching Agent']},
+ {category:'operations',title:'Operations & optimisation',items:['Social Proof Agent','ROI Messaging Agent','Industry Personalization Agent','Region Localization Agent','Multilingual Outreach Agent','Compliance Check Agent','CRM Note Writer Agent','Pipeline Update Agent','Lead Status Prediction Agent','Churned Prospect Recovery Agent','Re-engagement Sequence Agent','Opportunity Scoring Agent','Warm Intro Sourcing Agent','Social Selling Agent','Comment Prospecting Agent','Community Prospecting Agent','Prospect Research Brief Agent','Daily Prospecting Dashboard Agent','KPI Tracking Agent','Outreach Performance Analyst Agent','Sales Feedback Loop Agent','Appointment Setting Agent','CRM Hygiene Agent','List Building Agent','Lead Generation Manager Agent']},
+];
 const zones=['Asia/Dubai','Europe/London','Europe/Madrid','Europe/Warsaw','Europe/Berlin','America/New_York','America/Chicago','America/Los_Angeles','Asia/Singapore','Africa/Nairobi','UTC'];
 const zoneField=current=>'<label>Time zone'+select('timezone',[...new Set([current,...zones])],current)+'</label>';
 const memberAvatar=m=>'<span class="avatar"><span class="glyph" style="'+glyphStyle(initialOf(m.name))+'">'+e(initialOf(m.name))+'</span></span>';
@@ -234,8 +240,19 @@ export function workspacePage(page,ws,ui,state,{webSearch,firecrawlAvailable,jev
  }
   if(page==='audit')body=header('Audit export','Download outreach and suppression events for a date range. Contact identifiers are hashed.')+
    '<div class="narrow">'+card('New export',form('audit','<div class="field-row">'+field('From','from','',{type:'date'})+field('To','to',day(ws.timezone),{type:'date'})+'</div><label>Project'+select('project',[['All projects',''],...ws.projects.map(p=>[p.name,p.id])],'')+'</label><label>Format'+select('format',[['CSV','csv'],['JSONL','jsonl']],'csv')+'</label>','Download export'))+'</div>';
-  if(page==='ai-agents')body=header('AI Agents','The AI Agents library, embedded inside Vitalise — no separate tab.')+
-   '<iframe title="AI Agents" src="'+e(AI_AGENTS_URL)+'" loading="lazy" referrerpolicy="no-referrer" style="display:block;width:100%;height:calc(100vh - 210px);min-height:480px;border:1px solid var(--line);border-radius:12px;background:#fff"></iframe>';
+  if(page==='ai-agents'){
+   const q=(ui.aiAgentsQuery||'').trim().toLowerCase();
+   const filter=ui.aiAgentsFilter||'all';
+   const total=AI_AGENTS_GROUPS.reduce((n,g)=>n+g.items.length,0);
+   const groups=AI_AGENTS_GROUPS.filter(g=>filter==='all'||g.category===filter)
+     .map(g=>({title:g.title,items:g.items.filter(it=>!q||it.toLowerCase().includes(q))})).filter(g=>g.items.length);
+   const chip=(v,label)=>btn(label,'ai-agents-filter',filter===v?'active':'',{'data-value':v});
+   const cards=groups.length?groups.map(g=>card(g.title,'<div class="stack" style="display:flex;flex-wrap:wrap;gap:8px">'+g.items.map(it=>'<span class="pill">'+e(it)+'</span>').join('')+'</div>')).join(''):empty('No agents match your search.');
+   body=header('AI Agents','The Vitalise AI Agents library — '+total+' agents across '+AI_AGENTS_GROUPS.length+' capabilities, searchable and filterable.')+
+    '<div class="search" style="margin-bottom:12px"><input type="search" placeholder="Search agents, e.g. enrichment or follow-up." aria-label="Search agents" data-input="aiAgentsQuery" value="'+e(ui.aiAgentsQuery||'')+'"></div>'+
+    '<div class="filters">'+chip('all','All')+chip('research','Research & data')+chip('outreach','Messaging & outreach')+chip('sales','Sales execution')+chip('operations','Operations')+'</div>'+
+    '<div class="stack">'+cards+'</div>';
+  }
   return tabs(settingsTabs,page,k=>go(k))+body;
 }
 
