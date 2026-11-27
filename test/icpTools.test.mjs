@@ -3,9 +3,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {TOOL_SPECS, createGovernor, callTool} from '../icpTools.mjs';
 
-test('governor clamps to the 50/day ceiling and computes remaining/canReserve', () => {
-  const g = createGovernor({ maxCreditsPerDay: 999 });
-  assert.equal(g.maxCreditsPerDay, 50); // hard ceiling
+test('governor clamps to the 10000/day ceiling and computes remaining/canReserve', () => {
+  assert.equal(createGovernor({ maxCreditsPerDay: 20000 }).maxCreditsPerDay, 10000); // hard ceiling
+  const g = createGovernor({ maxCreditsPerDay: 50 });
   assert.equal(g.remaining(40), 10);
   assert.equal(g.remaining(60), 0);
   assert.equal(g.canReserve(10, 40), true);

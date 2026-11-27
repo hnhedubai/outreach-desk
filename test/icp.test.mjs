@@ -15,8 +15,9 @@ test('default config matches locked decisions', () => {
   assert.deepEqual(c.dealTemplates, APPROVED_DEAL_TEMPLATES);
 });
 
-test('validate clamps credits to <=50 and rejects off-whitelist batch', () => {
-  assert.equal(validateIcpConfig({ maxCreditsPerDay: 500 }).maxCreditsPerDay, 50);
+test('validate clamps credits to <=10000 and rejects off-whitelist batch', () => {
+  assert.equal(validateIcpConfig({ maxCreditsPerDay: 500 }).maxCreditsPerDay, 500);
+  assert.equal(validateIcpConfig({ maxCreditsPerDay: 20000 }).maxCreditsPerDay, 10000); // ceiling
   assert.equal(validateIcpConfig({ batchSize: 7 }).batchSize, 10); // falls back to default
   assert.equal(validateIcpConfig({ batchSize: 25 }).batchSize, 25);
   assert.ok(BATCH_SIZES.includes(validateIcpConfig({ batchSize: 5 }).batchSize));

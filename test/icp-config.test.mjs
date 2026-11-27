@@ -16,9 +16,9 @@ test('icp-config-update validates, clamps, persists and audits', () => {
   const cfg = wsOf(state).icpConfig;
   assert.equal(cfg.enabled, true);
   assert.equal(cfg.batchSize, 20);
-  assert.equal(cfg.maxCreditsPerDay, 50); // hard ceiling enforced
+  assert.equal(cfg.maxCreditsPerDay, 999); // within the raised ceiling (10000)
   assert.deepEqual(cfg.dealTemplates, ['offtake']);
-  assert.equal(out.config.maxCreditsPerDay, 50);
+  assert.equal(out.config.maxCreditsPerDay, 999);
   assert.ok(wsOf(state).audit.some(a => a.type === 'ICP config updated'));
 });
 

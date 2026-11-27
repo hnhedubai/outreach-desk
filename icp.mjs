@@ -29,7 +29,7 @@ export function defaultIcpConfig() {
   return {
     enabled: false, batchSize: 10, maxCreditsPerDay: 50, maxBatchesPerDay: 5, confidenceThreshold: 70,
     contactProviders: ['limadata'], contactIncludeMobile: false, contactDailyBudget: 20,
-    perSourceCaps: { ABR: 0, ASIC: 0, SAILIS: 0, OC: 0, COMPANIES_HOUSE: 0, SIRENE: 0, GBIZINFO: 0, FYLINGS: 0, CIPC: 0, CAC: 0, BRS: 0, RGD: 0, BRELA: 0, Exa: 10, Perplexity: 1, LimaData: 4, Reoon: 5, Jev: 0, Liquid: 0 },
+    perSourceCaps: { ABR: 0, ASIC: 0, SAILIS: 0, OC: 0, COMPANIES_HOUSE: 0, SIRENE: 0, GBIZINFO: 0, FYLINGS: 0, CIPC: 0, CAC: 0, BRS: 0, RGD: 0, BRELA: 0, Exa: 10, Firecrawl: 500, Perplexity: 1, LimaData: 4, Reoon: 5, Jev: 0, Liquid: 0 },
     registries: REGISTRY_ROUTING, dealTemplates: [...APPROVED_DEAL_TEMPLATES], liquid: { model: LIQUID_MODEL },
   };
 }
@@ -44,7 +44,7 @@ export function validateIcpConfig(input = {}) {
   const cfg = { ...base };
   cfg.enabled = !!input.enabled;
   cfg.batchSize = BATCH_SIZES.includes(int(input.batchSize)) ? int(input.batchSize) : base.batchSize;
-  cfg.maxCreditsPerDay = clamp(input.maxCreditsPerDay, 1, 50, base.maxCreditsPerDay); // hard ceiling 50
+  cfg.maxCreditsPerDay = clamp(input.maxCreditsPerDay, 1, 10000, base.maxCreditsPerDay);
   cfg.maxBatchesPerDay = clamp(input.maxBatchesPerDay, 1, 50, base.maxBatchesPerDay);
   cfg.confidenceThreshold = clamp(input.confidenceThreshold, 0, 100, base.confidenceThreshold);
   if (input.perSourceCaps && typeof input.perSourceCaps === 'object') {

@@ -25,7 +25,7 @@ export const TOOL_SPECS = {
 };
 
 export function createGovernor({ maxCreditsPerDay = 50 } = {}) {
-  const cap = Math.max(1, Math.min(50, Number(maxCreditsPerDay) || 50));
+  const cap = Math.max(1, Math.min(10000, Number(maxCreditsPerDay) || 50));
   return {
     maxCreditsPerDay: cap,
     remaining: spentToday => Math.max(0, cap - (Number(spentToday) || 0)),

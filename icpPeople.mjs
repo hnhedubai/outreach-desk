@@ -77,8 +77,16 @@ export async function discoverDirectors({ exaPeople, firecrawlTeam, company }) {
 // Heuristic: "Jane Doe — Chief Financial Officer at Acme" / "John Roe | Managing Director" → {name,title}.
 // Name is the leading segment; title is the next segment (the trailing company is dropped).
 function exaToPerson(res) {
+  // Preferred: EXA structured person entity — name + current workHistory role.
+  const ent = (Array.isArray(res && res.entities) ? res.entities : []).find(e => e && e.type === 'person');
+  const props = (ent && ent.properties) || {};
+  const entName = String(props.name || '').trim();
+  const wh = Array.isArray(props.workHistory) ? props.workHistory : [];
+  const role = String((wh[0] && wh[0].title) || '').trim();
+  if (entName) return { name: entName, title: role };
+  // Fallback: parse a "Name - Role" / "Role at Company" headline string.
   const raw = String((res && (res.title || res.text)) || '');
-  const parts = raw.split(/\s+[—|]\s+|\s+at\s+/i);
+  const parts = raw.split(/\s+[—–|-]\s+|\s+at\s+/i);
   const name = (parts[0] || '').trim();
   if (!name) return null;
   return { name, title: (parts[1] || '').trim() };
