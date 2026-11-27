@@ -42,8 +42,8 @@ Run this after every Codex change to `outreach-desk/`. The detailed rules live i
       toast + Reload button appear, then revert. (No automated DOM harness exists by design.)
 
 ## 4. Hygiene
-- [ ] Edits confined to `outreach-desk/`. The git root is the parent `codex-projects` tree —
-      nothing outside `outreach-desk/` should be touched.
+- [ ] Edits confined to this repo — the git root **is** `outreach-desk` (GitHub `hnhedubai/outreach-desk`).
+      Nothing outside it should be touched. (The old `codex-projects` parent tree was removed; do not reference it.)
 - [ ] No commit was created unless explicitly requested.
 
 ## How to use QoderWork for this

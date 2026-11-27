@@ -15,7 +15,7 @@ putting the keys in the CI job environment — would actively break the test sui
 
 | Fact | Evidence |
 | --- | --- |
-| Repo `hnhedubai/codex-projects` is **public** | `GET /repos/... ` → `private: false` |
+| Repo `hnhedubai/outreach-desk` is **public** | `GET /repos/... ` → `private: false` |
 | Default branch `main`, **protected** | `GET /branches/main/protection` → required status check `Verify` (strict), required PR reviews; `enforce_admins` disabled |
 | Workflow live: `Outreach Desk`, 1 file | `actions/workflows` → `total_count: 1`, state `active` |
 | CI green from the first run | run #1, event `push`, sha `aa53459`, `completed` / `success`, 7 s |
