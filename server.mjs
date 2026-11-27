@@ -765,6 +765,7 @@ function exportAudit(ws,project,from,to,format){
         existingContacts:l.contacts||[],
         alreadyAttempted:(name,domain)=>store.alreadyAttemptedToday(domain,name),
         recordAttempt:(name,domain)=>store.recordContactAttempt(domain,name,'contact'),
+        verification:{ get:(email)=>store.getVerification(email), upsert:(email,v)=>store.upsertVerification(email,v) },
         recordCost:(e)=>store.recordIcpCost({runId:'contact',tool:e.tool,units:e.units||1,credits:e.credits,committed:true}),
         attach:(c)=>collected.push(c),
       });

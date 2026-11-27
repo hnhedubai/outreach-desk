@@ -35,6 +35,18 @@ test('ICP run + candidate + cost store round-trips and dedups', async () => {
     await store.recordContactAttempt('ACME.com', '  Jane Doe ', 'contact');
     assert.equal(await store.alreadyAttemptedToday('acme.com', 'jane doe'), true, 'attempt recorded (domain/name normalized)');
     assert.equal(await store.alreadyAttemptedToday('other.com', 'jane doe'), false, 'different domain not marked');
+    await store.upsertVerification('jane@acme.com', { status: 'INVALID', day: '2026-01-01', todayCount: 1, attempts: 1, nextDay: '2026-01-03' });
+    const ver = await store.getVerification('  JANE@ACME.com '); // normalized
+    assert.equal(ver.status, 'INVALID');
+    assert.equal(ver.attempts, 1);
+    assert.equal(ver.nextDay, '2026-01-03');
+    await store.upsertVerification('jane@acme.com', { status: 'DELIVERABLE', day: '2026-01-02', todayCount: 1, attempts: 1, nextDay: null, safeToSend: true });
+    const ver2 = await store.getVerification('jane@acme.com');
+    assert.equal(ver2.status, 'DELIVERABLE');
+    assert.equal(ver2.safeToSend, true);
+    assert.equal(ver2.nextDay, null);
+    await store.recordIcpCost({ runId: 'contact', tool: 'Reoon', units: 1, credits: 1, committed: true });
+    assert.equal(await store.contactCreditsToday(), 4, 'Reoon is exempt from the contact budget');
 
     // Queue reads + promotion lifecycle.
     await store.recordIcpFinding({ candidateId: 'c1', confidence: 80, decision: 'PENDING_REVIEW' });

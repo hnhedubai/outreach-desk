@@ -5,6 +5,7 @@
 // caller's recordCost hits the ledger. Everything is injectable → tested without network.
 import {findContacts} from './icpContact.mjs';
 import {discoverDirectors, exaPeopleSearch, firecrawlTeamScrape, splitName, fullEnrichEmail} from './icpPeople.mjs';
+import {shouldVerify, applyResult, todayISO} from './icpVerify.mjs';
 import {findLimaEmail, verifyReoonEmail} from './research-providers.mjs';
 
 const EMAIL_PROVIDERS = {
@@ -12,7 +13,7 @@ const EMAIL_PROVIDERS = {
   fullenrich: async (name, domain, { env, fetchFn, mobile }) => { const { first, last } = splitName(name); return fullEnrichEmail({ firstName: first, lastName: last, domain }, { env, fetchFn, includeMobile: !!mobile }); },
 };
 
-export function contactFinderDeps({ env = process.env, fetchFn = fetch, providers = ['limadata'], mobile = false } = {}) {
+export function contactFinderDeps({ env = process.env, fetchFn = fetch, providers = ['limadata'], mobile = false, verification } = {}) {
   const enabled = (Array.isArray(providers) ? providers : ['limadata']).filter((p) => EMAIL_PROVIDERS[p]);
   return {
     discoverDirectors: (company) => discoverDirectors({
@@ -28,10 +29,21 @@ export function contactFinderDeps({ env = process.env, fetchFn = fetch, provider
       }
       return { ...last, credits };
     },
-    verify: async (email) => { const r = await verifyReoonEmail(email); return { status: r.status, safeToSend: r.safeToSend, credits: 1 }; },
+    // Reoon verify, gated by the persisted per-email policy (settled → reuse; invalid/role/inbox_full →
+    // alternate-day retry, max 2/day, 3 attempts). Reoon is exempt from the contact budget.
+    verify: async (email) => {
+      if (verification) {
+        const row = await verification.get(email);
+        if (!shouldVerify(row, todayISO())) return { status: (row && row.status) || 'unverified', reused: true, credits: 0 };
+        const r = await verifyReoonEmail(email);
+        await verification.upsert(email, applyResult(row, r.status, todayISO()));
+        return { status: r.status, safeToSend: r.safeToSend, credits: 1 };
+      }
+      const r = await verifyReoonEmail(email); return { status: r.status, safeToSend: r.safeToSend, credits: 1 };
+    },
   };
 }
 
-export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], mobile = false, existingContacts, alreadyAttempted, recordAttempt, recordCost, attach, deps } = {}) {
-  return findContacts({ company, maxContacts, existingContacts, alreadyAttempted, recordAttempt, recordCost, attach, ...(deps || contactFinderDeps({ providers, mobile })) });
+export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], mobile = false, existingContacts, alreadyAttempted, recordAttempt, verification, recordCost, attach, deps } = {}) {
+  return findContacts({ company, maxContacts, existingContacts, alreadyAttempted, recordAttempt, recordCost, attach, ...(deps || contactFinderDeps({ providers, mobile, verification })) });
 }
