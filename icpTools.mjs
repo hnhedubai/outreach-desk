@@ -18,7 +18,7 @@ export const TOOL_SPECS = {
   BRELA:     { cost: 1, evidenceType: 'existence', region: 'TZ' },
   Exa:       { cost: 2, evidenceType: 'signal' },
   Perplexity:{ cost: 1, evidenceType: 'synthesis' },
-  LimaData:  { cost: 4, evidenceType: 'contact' },
+  LimaData:  { cost: 1, evidenceType: 'contact' },
   Reoon:     { cost: 1, evidenceType: 'deliverability' },
   Jev:       { cost: 1, evidenceType: 'fit' },
   Liquid:    { cost: 1, evidenceType: 'fit' },

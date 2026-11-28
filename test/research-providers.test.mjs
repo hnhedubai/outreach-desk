@@ -54,7 +54,7 @@ test('classifyReoonResult rejects a response without a status',()=>{
   assert.throws(()=>classifyReoonResult({email:'a@b.com'}),/invalid verification response/);
 });
 
-test('findLimaEmail gates the full four-credit lookup cost',async()=>{
+test('findLimaEmail gates the single-credit lookup cost',async()=>{
   const previousKey=process.env.LIMADATA_API_KEY;
   const previousFetch=globalThis.fetch;
   let calls=0;
@@ -62,12 +62,12 @@ test('findLimaEmail gates the full four-credit lookup cost',async()=>{
   globalThis.fetch=async(url)=>{
     calls++;
     assert.match(String(url),/credits\/balance/);
-    return {status:200,ok:true,json:async()=>({balance:2})};
+    return {status:200,ok:true,json:async()=>({balance:0})};
   };
   try{
     await assert.rejects(()=>findLimaEmail('A Person','example.com'),error=>{
       assert.equal(error.status,402);
-      assert.equal(error.message,'LimaData needs at least 4 credits for a lookup.');
+      assert.equal(error.message,'LimaData needs at least 1 credits for a lookup.');
       return true;
     });
     assert.equal(calls,1,'the email endpoint must not be called below the threshold');

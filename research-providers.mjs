@@ -6,7 +6,7 @@ export const reoonAvailable = () => Boolean(process.env.REOON_API_KEY?.trim());
 const failure = (status,message) => Object.assign(new Error(message),{status});
 const limaBase = 'https://api.limadata.com/api/v1';
 const reoonBase = 'https://emailverifier.reoon.com/api/v1';
-const LIMA_EMAIL_LOOKUP_COST = 4; // credits per find/email_work lookup
+const LIMA_EMAIL_LOOKUP_COST = 1; // credits per find/email lookup that returns a work email (verified against account balance: 1/found, 0/no-result)
 const REOON_VERIFY_COST = 1;      // credits per POWER verification (confirmed 2026-11-12)
 let limaBusy = false;
 

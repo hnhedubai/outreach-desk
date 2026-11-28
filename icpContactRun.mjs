@@ -9,7 +9,7 @@ import {shouldVerify, applyResult, todayISO} from './icpVerify.mjs';
 import {findLimaEmail, verifyReoonEmail} from './research-providers.mjs';
 
 const EMAIL_PROVIDERS = {
-  limadata: async (name, domain, { env }) => ({ ...(await findLimaEmail(name, domain)), provider: 'LimaData', credits: 4 }),
+  limadata: async (name, domain, { env }) => ({ ...(await findLimaEmail(name, domain)), provider: 'LimaData', credits: 1 }),
   fullenrich: async (name, domain, { env, fetchFn, mobile }) => { const { first, last } = splitName(name); return fullEnrichEmail({ firstName: first, lastName: last, domain }, { env, fetchFn, includeMobile: !!mobile }); },
 };
 
