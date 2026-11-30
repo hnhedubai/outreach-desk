@@ -20,7 +20,7 @@ export const LIQUID_MODEL = 'd1.2-ultra';
 // entry here (id/label) + a matching fetcher in icpContactRun's EMAIL_PROVIDERS; validation and the
 // Config UI derive from this list automatically.
 export const CONTACT_PROVIDERS = [
-  { id: 'limadata', label: 'LimaData', credits: 4 },
+  { id: 'limadata', label: 'LimaData', credits: 1 },
   { id: 'fullenrich', label: 'FullEnrich', credits: 1 },
 ];
 export const contactProviderIds = () => CONTACT_PROVIDERS.map((p) => p.id);
