@@ -93,3 +93,15 @@ test('fullEnrichEmail requests phones when mobile enabled and uses cost.credits'
   assert.equal(r.phone, '+1 555 000 1111');
   assert.equal(r.linkedin, 'https://www.linkedin.com/in/j');
 });
+
+test('fullEnrichEmail honors an explicit cost.credits of 0 (no || coercion) and 0 on a no-match FINISHED', async () => {
+  const fetchFor = (payload) => async (url, opts) => opts.method === 'POST'
+    ? { ok: true, status: 200, json: async () => ({ enrichment_id: 'e' }) }
+    : { ok: true, status: 200, json: async () => payload };
+  const zero = await fullEnrichEmail({ firstName: 'J', lastName: 'D', domain: 'x.com' }, { fetchFn: fetchFor({ status: 'FINISHED', cost: { credits: 0 }, data: [{ contact_info: { most_probable_work_email: { email: 'j@x.com', status: 'DELIVERABLE' } } }] }), env: { FULLENRICH_API_KEY: 'k' }, sleep: async () => {} });
+  assert.equal(zero.credits, 0, 'explicit 0 must not be coerced to 1');
+  assert.equal(zero.outcome, 'match');
+  const nomatch = await fullEnrichEmail({ firstName: 'J', lastName: 'D', domain: 'x.com' }, { fetchFn: fetchFor({ status: 'FINISHED', data: [{ contact_info: {} }] }), env: { FULLENRICH_API_KEY: 'k' }, sleep: async () => {} });
+  assert.equal(nomatch.outcome, 'no_result');
+  assert.equal(nomatch.credits, 0, 'no email found on FINISHED → no inferred credit');
+});

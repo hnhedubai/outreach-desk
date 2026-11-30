@@ -54,3 +54,26 @@ test('contactFinderDeps with no known providers returns no_result and spends not
   assert.equal(r.outcome, 'no_result');
   assert.equal(r.credits, 0);
 });
+
+test('limadata no_result costs 0 (no phantom budget spend); a found email costs 1', async () => {
+  const prevKey = process.env.LIMADATA_API_KEY;
+  const prevFetch = globalThis.fetch;
+  process.env.LIMADATA_API_KEY = 'test';
+  const run = async (lookupResp) => {
+    globalThis.fetch = async (url) => String(url).includes('/credits/balance')
+      ? { ok: true, status: 200, json: async () => ({ balance: 100 }) }
+      : lookupResp;
+    return contactFinderDeps({ providers: ['limadata'] }).findEmail('Jane Doe', 'acme.com');
+  };
+  try {
+    const miss = await run({ ok: false, status: 404 });
+    assert.equal(miss.outcome, 'no_result');
+    assert.equal(miss.credits, 0, 'no_result must NOT be recorded as spend');
+    const hit = await run({ ok: true, status: 200, json: async () => ({ email: 'jane@acme.com' }) });
+    assert.equal(hit.outcome, 'match');
+    assert.equal(hit.credits, 1);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.LIMADATA_API_KEY; else process.env.LIMADATA_API_KEY = prevKey;
+  }
+});

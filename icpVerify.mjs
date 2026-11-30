@@ -1,9 +1,9 @@
 // Reoon verification policy — pure, unit-tested. (Locked by Mubashir.)
-//  • Settled (never re-verify): DELIVERABLE (safe), CATCH_ALL.
+//  • Settled (never re-verify): SAFE / DELIVERABLE (same meaning across Reoon variants), CATCH_ALL.
 //  • Retry set: INVALID, INBOX_FULL, ROLE_ACCOUNT.
 //  • Retry cadence: every other day (+2, +4, +6), max 2 verifications per email per day, 3 attempts total.
 //  • Reoon is exempt from the daily contact budget (enforced in the store's contactCreditsToday).
-export const SETTLED = new Set(['DELIVERABLE', 'CATCH_ALL']);
+export const SETTLED = new Set(['SAFE', 'DELIVERABLE', 'CATCH_ALL']);
 export const RETRY = new Set(['INVALID', 'INBOX_FULL', 'ROLE_ACCOUNT']);
 export const MAX_ATTEMPTS = 3;
 export const MAX_PER_DAY = 2;

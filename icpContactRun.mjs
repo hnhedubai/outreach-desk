@@ -1,15 +1,16 @@
 // Contact Finder wiring — binds the real providers into the icpContact orchestration.
 // Providers are selectable via config.contactProviders: ['limadata'], ['fullenrich'], or both.
 // findEmail runs the enabled providers in order and returns the first match (summing credits);
-// verify is always Reoon. Costs (LimaData 4, FullEnrich 1, Reoon 1) ride on the result so the
-// caller's recordCost hits the ledger. Everything is injectable → tested without network.
+// verify is always Reoon. Costs (LimaData 1/found, FullEnrich 1, Reoon 1) ride on the result so the
+// caller's recordCost hits the ledger. LimaData charges only on a FOUND email (no_result = 0), so
+// the wrapper must NOT stamp a credit on a miss or it inflates the daily budget guard.
 import {findContacts} from './icpContact.mjs';
 import {discoverDirectors, exaPeopleSearch, firecrawlTeamScrape, splitName, fullEnrichEmail} from './icpPeople.mjs';
 import {shouldVerify, applyResult, todayISO} from './icpVerify.mjs';
 import {findLimaEmail, verifyReoonEmail} from './research-providers.mjs';
 
 const EMAIL_PROVIDERS = {
-  limadata: async (name, domain, { env }) => ({ ...(await findLimaEmail(name, domain)), provider: 'LimaData', credits: 1 }),
+  limadata: async (name, domain) => { const r = await findLimaEmail(name, domain); return { ...r, provider: 'LimaData', credits: r.outcome === 'match' ? 1 : 0 }; },
   fullenrich: async (name, domain, { env, fetchFn, mobile }) => { const { first, last } = splitName(name); return fullEnrichEmail({ firstName: first, lastName: last, domain }, { env, fetchFn, includeMobile: !!mobile }); },
 };
 

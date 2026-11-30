@@ -42,7 +42,9 @@ export async function fullEnrichEmail({ firstName, lastName, domain }, { fetchFn
       const j = await g.json();
       if (j?.status === 'FINISHED') {
         const { email, status, phone, linkedin } = extractFullEnrichEmail(j);
-        const credits = Number(j?.cost?.credits) || (includeMobile ? 11 : 1);
+        // Honor an explicit cost.credits (including a real 0); otherwise infer 1 only when an email
+        // was actually returned. `|| 1` would wrongly coerce a legitimate 0 into 1.
+        const credits = j?.cost?.credits != null ? Number(j.cost.credits) : (email ? (includeMobile ? 11 : 1) : 0);
         return { outcome: email ? 'match' : 'no_result', email, verifyStatus: status, phone, linkedin, provider: 'FullEnrich', credits };
       }
       if (j?.status === 'CANCELED' || j?.status === 'CREDITS_INSUFFICIENT') return { outcome: 'no_result', email: '', provider: 'FullEnrich', credits: 0 };

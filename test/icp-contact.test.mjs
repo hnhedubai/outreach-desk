@@ -1,7 +1,34 @@
 // Contact Finder Agent core locks: Director-only gate, selection, and the discover→email→verify→attach flow.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {matchDecisionMaker, selectDirectors, findContacts} from '../icpContact.mjs';
+import {matchDecisionMaker, selectDirectors, findContacts, hasUsableEmail} from '../icpContact.mjs';
+
+test('hasUsableEmail: string statuses — invalid is NOT usable, safe/catch_all/unknown/role are', () => {
+  assert.equal(hasUsableEmail({ email: 'a@x.com', emailVerified: 'invalid' }), false, 'invalid must be re-looked-up');
+  assert.equal(hasUsableEmail({ email: 'a@x.com', emailVerified: 'disposable' }), false);
+  assert.equal(hasUsableEmail({ email: 'a@x.com', emailVerified: 'spamtrap' }), false);
+  assert.equal(hasUsableEmail({ email: 'a@x.com', emailVerified: 'safe' }), true);
+  assert.equal(hasUsableEmail({ email: 'a@x.com', emailVerified: 'catch_all' }), true);
+  assert.equal(hasUsableEmail({ email: 'a@x.com', emailVerified: 'unknown' }), true);
+  assert.equal(hasUsableEmail({ email: 'a@x.com', emailVerified: 'role_account' }), true);
+  assert.equal(hasUsableEmail({ email: 'a@x.com', emailVerified: false }), true, 'unverified-but-present is usable (no re-spend)');
+  assert.equal(hasUsableEmail({ email: '', emailVerified: 'safe' }), false, 'no email is never usable');
+});
+
+test('findContacts re-looks-up a director whose stored email is invalid', async () => {
+  const attached = [];
+  const res = await findContacts({
+    company: { domain: 'acme.com', name: 'Acme' },
+    discoverDirectors: async () => [{ name: 'Jane Doe', title: 'CFO' }],
+    existingContacts: [{ name: 'Jane Doe', title: 'CFO', email: 'old@acme.com', emailVerified: 'invalid' }],
+    findEmail: async () => ({ outcome: 'match', email: 'jane@acme.com', provider: 'LimaData', credits: 1 }),
+    verify: async () => ({ status: 'safe', credits: 1 }),
+    recordCost: async () => {}, attach: (c) => attached.push(c),
+  });
+  assert.equal(res.skipped, 0, 'invalid email must not be skipped');
+  assert.equal(attached.length, 1);
+  assert.equal(attached[0].email, 'jane@acme.com');
+});
 
 test('matchDecisionMaker keeps Directors and C-suite, excludes IC', () => {
   assert.equal(matchDecisionMaker('Managing Director'), true);

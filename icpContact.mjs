@@ -28,10 +28,14 @@ export function selectDirectors(people = [], { maxContacts = 3 } = {}) {
   return out;
 }
 
-// A contact already "has" a usable email if it has one that isn't a verified-invalid result
-// (valid/safe/catch-all/role all count) → we must NOT re-spend to find it again.
+// A contact already has a usable email if it has one whose Reoon status is NOT clearly bad.
+// `emailVerified` is stored as a lowercase status STRING (safe / catch_all / unknown / invalid /
+// role_account / …) or false/undefined (never checked) — NOT a boolean. Only a known-bad status
+// should trigger a re-lookup; an unverified-but-present email must NOT re-spend (would return the
+// same address). Settled/role/unknown all count as usable.
+const BAD_EMAIL_STATUS = new Set(['invalid', 'disposable', 'spamtrap', 'disabled', 'inbox_full']);
 export function hasUsableEmail(c) {
-  return !!(c && c.email) && c.emailVerified !== false;
+  return !!(c && c.email) && !BAD_EMAIL_STATUS.has(String(c.emailVerified || '').toLowerCase());
 }
 function samePerson(c, p) {
   return String(c && c.name || '').trim().toLowerCase() === String(p && p.name || '').trim().toLowerCase();

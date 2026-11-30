@@ -41,3 +41,10 @@ test('applyResult: increments todayCount within the same day (max 2/day observed
 test('addDays crosses month boundaries', () => {
   assert.equal(addDays('2026-01-31', 2), '2026-02-02');
 });
+
+test('safe (Reoon spelling) is SETTLED — never re-verified and not scheduled', () => {
+  assert.equal(shouldVerify({ status: 'safe' }, '2026-01-05'), false);
+  assert.equal(shouldVerify({ status: 'catch_all' }, '2026-01-05'), false);
+  const r = applyResult(null, 'safe', '2026-01-05');
+  assert.equal(r.nextDay, null);
+});
