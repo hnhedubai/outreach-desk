@@ -32,8 +32,10 @@ test('planEnqueue requires both workspace and project', () => {
 });
 
 test('promotePayload maps a candidate to lead-add input without inventing fields', () => {
-  const p = promotePayload({ workspace: 'ws1', project: 'p1', name: 'A Co', domain: 'a.com', region: 'AU', abn: '51824753556' });
-  assert.deepEqual(p, { workspace: 'ws1', project: 'p1', name: 'A Co', domain: 'a.com', country: 'AU' });
+  const p = promotePayload({ workspace: 'ws1', project: 'p1', name: 'A Co', domain: 'a.com', region: 'AU', abn: '51824753556', acn: '600 000 000', companyNumber: 'HRB 1' });
+  assert.deepEqual(p, { workspace: 'ws1', project: 'p1', name: 'A Co', domain: 'a.com', country: 'AU', abn: '51824753556', acn: '600 000 000', companyNumber: 'HRB 1' });
+  // Registry IDs default to empty when the candidate has none (never invented).
+  assert.equal(promotePayload({ domain: 'b.com' }).abn, '');
   // Falls back to domain for name when the company name is missing.
   assert.equal(promotePayload({ domain: 'b.com' }).name, 'b.com');
 });

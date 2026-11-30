@@ -14,13 +14,21 @@ const EMAIL_PROVIDERS = {
   fullenrich: async (name, domain, { env, fetchFn, mobile }) => { const { first, last } = splitName(name); return fullEnrichEmail({ firstName: first, lastName: last, domain }, { env, fetchFn, includeMobile: !!mobile }); },
 };
 
-export function contactFinderDeps({ env = process.env, fetchFn = fetch, providers = ['limadata'], mobile = false, verification } = {}) {
+export function contactFinderDeps({ env = process.env, fetchFn = fetch, providers = ['limadata'], mobile = false, verification, firecrawl } = {}) {
   const enabled = (Array.isArray(providers) ? providers : ['limadata']).filter((p) => EMAIL_PROVIDERS[p]);
   return {
     discoverDirectors: (company) => discoverDirectors({
       company,
       exaPeople: (c) => exaPeopleSearch((c.name || c.domain) + ' board directors executives', { env, fetchFn }).catch(() => []),
-      firecrawlTeam: (c) => firecrawlTeamScrape(c, { env, fetchFn }).catch(() => []),
+      // Firecrawl is gated by a per-day cap (config.perSourceCaps.Firecrawl): skip the scrape when the
+      // cap is 0 (disabled) or exhausted; otherwise record the attempt BEFORE calling (a request is
+      // billed whether or not it yields people), so repeated ticks cannot silently over-call.
+      firecrawlTeam: async (c) => {
+        if (!env.FIRECRAWL_API_KEY) return [];
+        if (firecrawl && firecrawl.allowed && !(await firecrawl.allowed())) return [];
+        if (firecrawl && firecrawl.record) await firecrawl.record();
+        try { return await firecrawlTeamScrape(c, { env, fetchFn }); } catch { return []; }
+      },
     }),
     findEmail: async (name, domain) => {
       let credits = 0, last = { outcome: 'no_result', email: '' };
@@ -45,6 +53,6 @@ export function contactFinderDeps({ env = process.env, fetchFn = fetch, provider
   };
 }
 
-export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], mobile = false, existingContacts, alreadyAttempted, recordAttempt, verification, recordCost, attach, deps } = {}) {
-  return findContacts({ company, maxContacts, existingContacts, alreadyAttempted, recordAttempt, recordCost, attach, ...(deps || contactFinderDeps({ providers, mobile, verification })) });
+export async function runContactFinder({ company, maxContacts = 3, providers = ['limadata'], mobile = false, existingContacts, alreadyAttempted, recordAttempt, verification, firecrawl, recordCost, attach, deps } = {}) {
+  return findContacts({ company, maxContacts, existingContacts, alreadyAttempted, recordAttempt, recordCost, attach, ...(deps || contactFinderDeps({ providers, mobile, verification, firecrawl })) });
 }

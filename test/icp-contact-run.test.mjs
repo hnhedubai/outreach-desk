@@ -55,6 +55,27 @@ test('contactFinderDeps with no known providers returns no_result and spends not
   assert.equal(r.credits, 0);
 });
 
+test('contactFinderDeps gates Firecrawl by the per-day cap (skip when exhausted, record when allowed)', async () => {
+  let fetched = 0, recorded = 0;
+  const fetchFn = async () => { fetched++; return { ok: true, status: 200, json: async () => ({ data: { extract: { people: [{ name: 'Jane Doe', title: 'CFO' }] } } }) }; };
+  const env = { FIRECRAWL_API_KEY: 'k' };
+  // Cap exhausted (allowed false) → no scrape, no record.
+  const d1 = contactFinderDeps({ env, fetchFn, providers: [], firecrawl: { allowed: async () => false, record: async () => { recorded++; } } });
+  assert.deepEqual(await d1.discoverDirectors({ name: 'Acme', domain: 'acme.com' }), []);
+  assert.equal(fetched, 0); assert.equal(recorded, 0);
+  // Allowed → record the attempt, then scrape.
+  const d2 = contactFinderDeps({ env, fetchFn, providers: [], firecrawl: { allowed: async () => true, record: async () => { recorded++; } } });
+  const r2 = await d2.discoverDirectors({ name: 'Acme', domain: 'acme.com' });
+  assert.equal(recorded, 1); assert.equal(fetched, 1); assert.equal(r2[0].name, 'Jane Doe');
+});
+
+test('contactFinderDeps skips Firecrawl entirely when the key is absent (no cap accounting)', async () => {
+  let fetched = 0, recorded = 0;
+  const d = contactFinderDeps({ env: {}, fetchFn: async () => { fetched++; return { ok: true, status: 200, json: async () => ({}) }; }, providers: [], firecrawl: { allowed: async () => true, record: async () => { recorded++; } } });
+  assert.deepEqual(await d.discoverDirectors({ name: 'Acme', domain: 'acme.com' }), []);
+  assert.equal(fetched, 0); assert.equal(recorded, 0);
+});
+
 test('limadata no_result costs 0 (no phantom budget spend); a found email costs 1', async () => {
   const prevKey = process.env.LIMADATA_API_KEY;
   const prevFetch = globalThis.fetch;

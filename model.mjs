@@ -89,7 +89,7 @@ function newLead(input){
   if(!domain)invalid('Enter a valid company domain.');
   const channels={};
   for(const k of CHANNELS){const h=cleanHandle(k,input.channels?.[k]??(k==='Email'?input.email:k==='LinkedIn'?input.linkedin:''));if(h)channels[k]=h;}
-  return {id:id(),name:tidy(input.name,140)||domain,domain,country:tidy(input.country,100),category:tidy(input.category,120),
+  return {id:id(),name:tidy(input.name,140)||domain,domain,country:tidy(input.country,100),category:tidy(input.category,120),abn:tidy(input.abn,40),acn:tidy(input.acn,40),companyNumber:tidy(input.companyNumber,80),
     ...Object.fromEntries(Object.entries(companyProfileLimits).map(([key,limit])=>[key,tidy(input[key],limit)])),
     description:tidy(input.description,8000),website:tidy(input.website,400)||'https://'+domain,lifecycle:'Prospect',ltv:0,segment:'',score:null,
     manual:false,notFit:false,channels,contacts:list(input.contacts,200).map(newContact).filter(x=>x.name),notes:[],drafts:{},source:tidy(input.source,400),addedAt:now(),domainVerified:'pending',domainCheckedAt:null};
@@ -351,7 +351,7 @@ function processImport(ws,p,rows,preview=false){
     for(const [channel,value] of Object.entries(lead.channels)){
      if(!existing.channels[channel]){existing.channels[channel]=value;changed=true;}
     }
-    for(const field of ['country','category','description',...Object.keys(companyProfileLimits)]){
+    for(const field of ['country','category','description','abn','acn','companyNumber',...Object.keys(companyProfileLimits)]){
      if(!existing[field]&&lead[field]){existing[field]=lead[field];changed=true;}
     }
     status=changed?'updated':'duplicate';

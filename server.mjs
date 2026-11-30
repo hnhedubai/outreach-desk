@@ -23,6 +23,7 @@ import {discover} from './icpDiscover.mjs';
 import {createInvoker} from './icpInvoke.mjs';
 import {createGovernor} from './icpTools.mjs';
 import {defaultIcpConfig,CONTACT_PROVIDERS} from './icp.mjs';
+import {createMutex} from './icpLock.mjs';
 import {authUsername,clearSessions,createSession,destroySession,ensureAuth,ensureAdminPassword,initSessions,readAuth,sessionFrom,setPassword,verifyPassword} from './auth.mjs';
 export function classifyStreamError(error,req){
  if(error&&error.status)return {status:error.status,message:error.message};
@@ -58,6 +59,10 @@ export async function createApp({db:providedDb,dataDir:providedDataDir,port:requ
  const store=await openStore({providedDb,dataDir});
  // Per-lead in-flight guard so a double-click cannot submit the same enrichment twice to the services.
  const activeContactLeads=new Set();
+ // Serialize the budget-read→spend→save critical sections so concurrent requests cannot both see
+ // an under-budget balance and then overspend (the daily-cap race). Single-process Render => correct.
+ const contactBudgetLock=createMutex();
+ const icpBudgetLock=createMutex();
  const auth=await ensureAuth(dataDir);
  await ensureAdminPassword(dataDir,process.env.OUTREACH_ADMIN_PASSWORD);
 await store.seed(JSON.stringify(createState()));
@@ -448,6 +453,7 @@ function exportAudit(ws,project,from,to,format){
     if(!runId)throw requestError(400,'Missing runId.');
     const run=await store.getIcpRun(runId);
     if(!run||run.status==='done'){send(res,200,{ok:true,skipped:'no-work'});return;}
+    await icpBudgetLock.run(async()=>{
     const state=await load();
     const ws=state.workspaces.find(w=>w.id===run.workspace);
     const config=ws?.icpConfig||defaultIcpConfig();
@@ -475,7 +481,8 @@ function exportAudit(ws,project,from,to,format){
       config,
       baseUrl:trackingBaseUrl(req).replace(/\/+$/,''),
     });
-    send(res,200,{ok:true,...out});return;
+    send(res,200,{ok:true,...out});
+    });return;
   }
   const session=sessionFrom(req);
   if(!session){send(res,401,{error:'Please log in.'});return;}
@@ -753,9 +760,13 @@ function exportAudit(ws,project,from,to,format){
     if(activeContactLeads.has(leadKey))throw requestError(409,'A decision-maker search is already running for this lead.');
     activeContactLeads.add(leadKey);
     try{
+      await contactBudgetLock.run(async()=>{
       const cfg=ws.icpConfig||defaultIcpConfig();
       const budget=Math.max(0,Number(cfg.contactDailyBudget)||0);
       if(await store.contactCreditsToday()>=budget)throw requestError(429,'Contact Finder daily budget reached for today.');
+      // Firecrawl per-day cap (config.perSourceCaps.Firecrawl): 0 = disabled; count attempts today.
+      const fcCap=Number((cfg.perSourceCaps||{}).Firecrawl)||0;
+      let fcUsed=fcCap>0?((await store.icpSourceUsesToday()).Firecrawl||0):0;
       const collected=[];
       // Network happens here, BEFORE any state write — no DB transaction/row lock is held across provider calls.
       const found=await runContactFinder({
@@ -766,6 +777,7 @@ function exportAudit(ws,project,from,to,format){
         alreadyAttempted:(name,domain)=>store.alreadyAttemptedToday(domain,name),
         recordAttempt:(name,domain)=>store.recordContactAttempt(domain,name,'contact'),
         verification:{ get:(email)=>store.getVerification(email), upsert:(email,v)=>store.upsertVerification(email,v) },
+        firecrawl:{ allowed:async()=>fcCap>0&&fcUsed<fcCap, record:async()=>{fcUsed++;await store.recordIcpCost({runId:'contact',tool:'Firecrawl',units:1,credits:0,committed:true});} },
         recordCost:(e)=>store.recordIcpCost({runId:'contact',tool:e.tool,units:e.units||1,credits:e.credits,committed:true}),
         attach:(c)=>collected.push(c),
       });
@@ -779,7 +791,8 @@ function exportAudit(ws,project,from,to,format){
         saved=await store.save(s2.revision,encodeState(s2),previous);
         if(!saved&&attempt===3)throw requestError(409,'Concurrent write conflict. Please retry.');
       }
-      send(res,200,{ok:true,...out});return;
+      send(res,200,{ok:true,...out});
+      });return;
     }finally{activeContactLeads.delete(leadKey);}
   }
   if(u.pathname==='/api/search'){

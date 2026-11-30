@@ -30,5 +30,8 @@ export function promotePayload(candidate = {}) {
     name: candidate.name || candidate.domain || '',
     domain: candidate.domain || '',
     country: candidate.region || '',
+    abn: candidate.abn || '',
+    acn: candidate.acn || '',
+    companyNumber: candidate.companyNumber || '',
   };
 }
