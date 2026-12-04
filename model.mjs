@@ -92,7 +92,7 @@ function newLead(input){
   return {id:id(),name:tidy(input.name,140)||domain,domain,country:tidy(input.country,100),category:tidy(input.category,120),abn:tidy(input.abn,40),acn:tidy(input.acn,40),companyNumber:tidy(input.companyNumber,80),
     ...Object.fromEntries(Object.entries(companyProfileLimits).map(([key,limit])=>[key,tidy(input[key],limit)])),
     description:tidy(input.description,8000),website:tidy(input.website,400)||'https://'+domain,lifecycle:'Prospect',ltv:0,segment:'',score:null,
-    manual:false,notFit:false,channels,contacts:list(input.contacts,200).map(newContact).filter(x=>x.name),notes:[],drafts:{},source:tidy(input.source,400),addedAt:now(),domainVerified:'pending',domainCheckedAt:null};
+    manual:false,notFit:false,hold:false,channels,contacts:list(input.contacts,200).map(newContact).filter(x=>x.name),notes:[],drafts:{},source:tidy(input.source,400),addedAt:now(),domainVerified:'pending',domainCheckedAt:null};
 }
 function makeProject(input,members){
   const name=tidy(input.name,80);
@@ -246,7 +246,7 @@ function generate(ws,p,replace){
     });
     for(const lead of sorted){
       if(rows.length>=cap)break;
-      if(lead.notFit||['Lost','Churned'].includes(lead.lifecycle)||rows.some(a=>a.leadId===lead.id))continue;
+      if(lead.notFit||lead.hold||['Lost','Churned'].includes(lead.lifecycle)||rows.some(a=>a.leadId===lead.id))continue;
       const history=p.assignments.filter(a=>a.leadId===lead.id&&touched(a));
       const touches=history.filter(a=>a.channel===ch&&a.marks.includes('Attempted'));
       if(history.some(a=>a.marks.includes('Replied')||a.marks.includes('Opt-out'))||touches.length>=cfg.touches||
@@ -617,6 +617,7 @@ export function perform(state,type,input={}){
     if(LIFECYCLE.includes(input.value))l.lifecycle=input.value;
     if(input.ltv!=null)l.ltv=count(input.ltv,1_000_000_000);
   }else if(type==='fit'){l.notFit=!!input.value;}
+  else if(type==='lead-hold'){l.hold=input.value===true;}
   else if(type==='channel-edit'){
     if(!CHANNELS.includes(input.channel))invalid('Channel unavailable.');
     const value=cleanHandle(input.channel,input.value);
@@ -694,7 +695,7 @@ export function perform(state,type,input={}){
     if(!l.description)l.description=desc;
     p.enrichments.unshift({id:id(),leadId:l.id,domain:l.domain,at:now(),source,findings:desc,...(provider?{provider}:{})});
   }else invalid('Unknown action.',404);
-  audit(ws,p,type,{leadId:l.id});return {};
+  audit(ws,p,type==='lead-hold'?(l.hold?'Waiting list':'Released to list'):type,{leadId:l.id});return {};
 }
 function mark(ws,p,row,value){
   if(!MARKS.includes(value))invalid('Unknown mark.');

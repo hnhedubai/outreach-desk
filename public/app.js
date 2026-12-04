@@ -798,7 +798,8 @@ function applyFormat(cmd,value,editor){
    if(type==='onboard-start'){ui.newMode=d.value;navigate(go('new'));return;}
  if(type==='worklist'){await action(type,{replace:d.replace==='true'},{message:d.replace==='true'?'Worklist regenerated.':'Worklist topped up.'});return;}
  if(type==='mark'||type==='lead-mark'){await action(type,{assignment:d.id,channel:d.channel,mark:d.mark},{message:d.mark+' recorded.'});return;}
- if(type==='fit'){await action(type,{value:d.value==='true'});return;}
+  if(type==='fit'){await action(type,{value:d.value==='true'});return;}
+  if(type==='hold'){await action('lead-hold',{value:d.value==='true'},{message:d.value==='true'?'Moved to waiting list — excluded from worklists.':'Released back to the working list.'});return;}
  if(type==='unsuppress'){await action(type,{id:d.id});return;}
  if(type==='reassign'){await action(type);return;}
  if(type==='dnc-export'){

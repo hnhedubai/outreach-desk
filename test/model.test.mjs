@@ -176,3 +176,43 @@ test('channel and mark vocabularies are stable', ()=>{
   assert.deepEqual(CHANNELS,['Call','Email','Instagram','LinkedIn','SMS','WhatsApp']);
   assert.deepEqual(MARKS,['Attempted','Replied','Opt-out','Bounce','Invalid handle']);
 });
+
+test('waiting-list hold excludes a lead from generation; lead-hold toggles and audits',()=>{
+  const state=fresh(),ws=state.workspaces.find(w=>w.id===WS);
+  const project=ws.projects.find(p=>p.id===PROJECT);
+  for(const channel of CHANNELS)project.configs[channel].enabled=channel==='LinkedIn';
+  project.configs.LinkedIn.cap=50;
+  const target=project.leads.find(l=>l.contacts.some(c=>c.linkedin)||l.channels?.LinkedIn);
+  assert.ok(target,'seed must contain a LinkedIn-reachable lead');
+  // Baseline: the target is assignable when not held.
+  project.assignments=[];
+  perform(state,'worklist',{workspace:WS,project:PROJECT,replace:true});
+  assert.ok(project.assignments.some(a=>a.leadId===target.id),'baseline: reachable lead is assigned');
+  // Hold it: excluded from generation, history + audit record the move.
+  perform(state,'lead-hold',{workspace:WS,project:PROJECT,lead:target.id,value:true});
+  assert.equal(target.hold,true);
+  assert.equal(project.history[0].type,'Waiting list');
+  assert.equal(ws.audit[0].type,'Waiting list');
+  project.assignments=[];
+  perform(state,'worklist',{workspace:WS,project:PROJECT,replace:true});
+  assert.ok(!project.assignments.some(a=>a.leadId===target.id),'held lead must not be assigned');
+  // Release: assignable again.
+  perform(state,'lead-hold',{workspace:WS,project:PROJECT,lead:target.id,value:false});
+  assert.equal(target.hold,false);
+  assert.equal(project.history[0].type,'Released to list');
+  project.assignments=[];
+  perform(state,'worklist',{workspace:WS,project:PROJECT,replace:true});
+  assert.ok(project.assignments.some(a=>a.leadId===target.id),'released lead is assignable again');
+});
+
+test('legacy leads without a hold field behave as not held',()=>{
+  const state=fresh(),ws=state.workspaces.find(w=>w.id===WS);
+  const project=ws.projects.find(p=>p.id===PROJECT);
+  for(const channel of CHANNELS)project.configs[channel].enabled=channel==='LinkedIn';
+  project.configs.LinkedIn.cap=50;
+  const target=project.leads.find(l=>l.contacts.some(c=>c.linkedin)||l.channels?.LinkedIn);
+  delete target.hold; // simulate a lead stored before the hold feature
+  project.assignments=[];
+  perform(state,'worklist',{workspace:WS,project:PROJECT,replace:true});
+  assert.ok(project.assignments.some(a=>a.leadId===target.id),'undefined hold must not exclude the lead');
+});

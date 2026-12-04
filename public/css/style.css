@@ -258,6 +258,9 @@ fieldset{border:0;padding:0;margin:0;min-width:0}
 .overview-legend{display:flex;gap:15px;margin-top:14px;color:var(--text-strong)}
 .overview-legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:#21965b;margin-right:6px}
 .overview-legend span:nth-child(2)::before{background:#0084ac}.overview-legend span:nth-child(3)::before{background:var(--swatch-neutral)}
+.metric-panel .row-gap .meter-row{border-bottom:0;padding-bottom:2px}
+.channel-rollup{margin:0 0 10px;padding-bottom:11px;border-bottom:1px solid var(--line-light)}
+.channel-rollup:last-child{border-bottom:0;padding-bottom:0;margin-bottom:0}
 /* Find wizard — palette and measurements mirror the reference 4-step flow. Scoped to .find-page so the rest of the app is untouched. */
 .find-page{--kf-accent:#3a1d4a;--kf-accent-dark:#2a1538;--kf-track:#e5e0d8;--kf-text:#1a1a1a;--kf-muted:#66635f;--kf-soft:#8a8580;--kf-paper:#fffdfa;--kf-line:#e0dcd3;color:var(--kf-text);width:min(100%,760px);margin:0 auto}
 .find-page .page-head{margin-bottom:16px}

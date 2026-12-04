@@ -49,25 +49,26 @@ function today(ws,p,ui){
 }
 const leadTitleText=l=>l.name;
 function leads(ws,p,ui){
- const filters={fit:ui.leadFit||'',state:ui.leadState||'',lifecycle:ui.leadLifecycle||'',channel:ui.leadChannel||''};
+ const filters={fit:ui.leadFit||'',state:ui.leadState||'',lifecycle:ui.leadLifecycle||'',channel:ui.leadChannel||'',hold:ui.leadHold||''};
  const displayChannels=leadChannels.filter(channel=>p.configs[channel]?.enabled);
  const query=cleanFilter(ui.leadQuery);
   const matching=[...p.leads].filter(l=>(!query||[l.name,l.domain,l.city,l.country,l.category,jevSearch(l),...(l.fitReview?.assets.flatMap(asset=>[asset.name,asset.site])||[])].join(' ').toLowerCase().includes(query))&&
-  (!filters.fit||(jevFitScore(l)!=null)===(filters.fit==='scored'))&&(!filters.state||leadState(l,p)===filters.state)&&(!filters.lifecycle||l.lifecycle===filters.lifecycle)&&(!filters.channel||handles(l,filters.channel).length))
+   (!filters.fit||(jevFitScore(l)!=null)===(filters.fit==='scored'))&&(!filters.state||leadState(l,p)===filters.state)&&(!filters.lifecycle||l.lifecycle===filters.lifecycle)&&(!filters.channel||handles(l,filters.channel).length)&&(!filters.hold||(filters.hold==='wait')===!!l.hold))
   .sort((a,b)=>(jevFitScore(b)??-1)-(jevFitScore(a)??-1)||a.name.localeCompare(b.name));
  const size=Number(ui.leadsSize)||25,page=Math.min(Number(ui.leadsPage)||0,Math.max(0,Math.ceil(matching.length/size)-1));
  const rows=matching.slice(page*size,(page+1)*size).map(l=>tr([
-   link(l.name,rowLink(l,p),'table-name')+(l.domainVerified==='valid'?'<span class="domain-tick" title="Domain verified — MX mail server live">✓</span>':'')+'<small class="subline">'+e([l.domain,l.platform].filter(Boolean).join(' · '))+'</small>',
+    link(l.name,rowLink(l,p),'table-name')+(l.domainVerified==='valid'?'<span class="domain-tick" title="Domain verified — MX mail server live">✓</span>':'')+(l.hold?' <span class="pill">Waiting list</span>':'')+'<small class="subline">'+e([l.domain,l.platform].filter(Boolean).join(' · '))+'</small>',
    e(l.category||'—')+([l.city,l.country].some(Boolean)?' <span class="muted">· '+e([l.city,l.country].filter(Boolean).join(', '))+'</span>':''),
    jevChip(l),e(l.lifecycle),displayChannels.map(c=>channelTag(c,handles(l,c).length>0)).join(' ')
  ],{'data-open':rowLink(l,p)}));
  return header('Leads <span class="soft">'+p.leads.length+'</span>','Everyone in this project’s list, with reachability per channel.',btn('+ Add lead','dialog','primary',{'data-kind':'lead-add'}),
- '<b>'+p.leads.length+' / '+p.maxLeads.toLocaleString()+' leads</b> <span class="muted">· '+(p.maxLeads-p.leads.length)+' left</span> '+btn('Change','dialog','link',{'data-kind':'project-limit'}))+
- '<div class="filters"><input type="search" aria-label="Search leads" placeholder="Search lead, domain, city…" value="'+e(ui.leadQuery)+'" data-input="leadQuery">'+
- select('Jev fit',[['Any fit score',''],['Scored','scored'],['Unscored','unscored']],filters.fit,{'data-filter':'leadFit'})+
- select('Outreach state',[['Any outreach state',''],'Not contacted','Attempted, no reply','Replied on any channel','Opted out or bounced'],filters.state,{'data-filter':'leadState'})+
- select('Lifecycle',[['Any lifecycle',''],...lifecycles],filters.lifecycle,{'data-filter':'leadLifecycle'})+
- select('Channel',[['Any channel',''],...displayChannels],filters.channel,{'data-filter':'leadChannel'})+'<span class="count muted">'+matching.length+' shown</span></div>'+
+  '<b>'+p.leads.length+' / '+p.maxLeads.toLocaleString()+' leads</b> <span class="muted">· '+(p.maxLeads-p.leads.length)+' left'+(p.leads.filter(l=>l.hold).length?' · '+p.leads.filter(l=>l.hold).length+' on waiting list':'')+'</span> '+btn('Change','dialog','link',{'data-kind':'project-limit'}))+
+  '<div class="filters"><input type="search" aria-label="Search leads" placeholder="Search lead, domain, city…" value="'+e(ui.leadQuery)+'" data-input="leadQuery">'+
+  select('Jev fit',[['Any fit score',''],['Scored','scored'],['Unscored','unscored']],filters.fit,{'data-filter':'leadFit'})+
+  select('Outreach state',[['Any outreach state',''],'Not contacted','Attempted, no reply','Replied on any channel','Opted out or bounced'],filters.state,{'data-filter':'leadState'})+
+  select('Lifecycle',[['Any lifecycle',''],...lifecycles],filters.lifecycle,{'data-filter':'leadLifecycle'})+
+  select('Channel',[['Any channel',''],...displayChannels],filters.channel,{'data-filter':'leadChannel'})+
+  select('List',[['Any list',''],['Working list','in'],['Waiting list','wait']],filters.hold,{'data-filter':'leadHold'})+'<span class="count muted">'+matching.length+' shown</span></div>'+
   table(['Lead','Category','Jev','Lifecycle','Channels'],rows.length?rows:[blankRow(5,'No leads match these filters.')],'leads-table')+pager(size,matching.length,page,'leads');
 }
 function overview(ws,p){
@@ -78,10 +79,10 @@ function overview(ws,p){
  const meter=(label,done,total)=>'<div class="meter-row"><strong>'+e(label)+'</strong>'+bar(pct(done,total))+'<span class="nowrap">'+e(done)+' / '+e(total)+'</span></div>';
  const history=p.history.slice(0,9).map(a=>'<div class="activity"><small class="muted">'+e(date(a.at,ws.timezone))+'</small><strong>'+e(p.leads.find(l=>l.id===a.leadId)?.name||a.label||p.name)+'</strong><span class="pill">'+e(a.type)+'</span></div>').join('');
  return '<div class="eyebrow">Overview · '+e(todayLabel(ws.timezone))+'</div>'+header(e(p.name))+
- '<div class="cards">'+stat('Leads in list',p.leads.length,'deduped by domain')+stat('Reachable handles',reach,'across '+enabledChannels(p).length+' enabled channels')+stat('Worked today',today.filter(worked).length+'/'+today.length,'assignments')+
+  '<div class="cards">'+stat('Leads in list',p.leads.length,(p.leads.filter(l=>l.hold).length?p.leads.filter(l=>l.hold).length+' on waiting · ':'')+'deduped by domain')+stat('Reachable handles',reach,'across '+enabledChannels(p).length+' enabled channels')+stat('Worked today',today.filter(worked).length+'/'+today.length,'assignments')+
  stat('Reply rate',pct(replies,attempts.length)+'%',replies+' replies / '+attempts.length+' attempts')+stat('Found by Find leads',p.searches.reduce((n,s)=>n+s.added,0),p.searches.length+' searches')+
  stat('Relevant people found',relevant,covered+' companies have someone to reach')+'</div>'+
- '<div class="grid2">'+'<section class="card plain metric-panel"><div class="flex between"><h3>Today by channel</h3>'+link('Open worklists →',go('today',p.id),'btn link')+'</div><div class="row-gap">'+enabledChannels(p).map(ch=>{const rows=today.filter(a=>a.channel===ch);return meter(ch,rows.filter(worked).length,rows.length);}).join('')+'</div><div class="overview-legend small"><span>Replied</span><span>Attempted</span><span>Pending</span></div></section>'+
+  '<div class="grid2">'+'<section class="card plain metric-panel"><div class="flex between"><h3>Today by channel</h3>'+link('Open worklists →',go('today',p.id),'btn link')+'</div><div class="row-gap">'+enabledChannels(p).map(ch=>{const rows=today.filter(a=>a.channel===ch),all=p.assignments.filter(a=>a.channel===ch),sent=all.filter(a=>a.marks.includes('Attempted')).length,rep=all.filter(a=>a.marks.includes('Replied')).length,touched=new Set(all.filter(a=>a.marks.includes('Attempted')).map(a=>a.leadId)),pend=p.leads.filter(l=>handles(l,ch).length&&!touched.has(l.id)).length;return meter(ch,rows.filter(worked).length,rows.length)+'<div class="small muted channel-rollup">All-time <b>'+sent+'</b> sent · <b>'+rep+'</b> replied · <b>'+pend+'</b> leads queued</div>';}).join('')+'</div><div class="overview-legend small"><span>Replied</span><span>Attempted</span><span>Pending</span></div></section>'+
  card('Lifecycle',lifecycles.map(k=>{const n=p.leads.filter(l=>l.lifecycle===k).length;return '<div class="meter-row"><strong>'+k+'</strong>'+bar(pct(n,p.leads.length),'slim')+'<span>'+n+'</span></div>';}).join(''),'metric-panel')+
  card('Recent activity',history||empty('No activity yet.'))+card('Jev fit coverage',meter('Scored',scored,p.leads.length)+meter('Unscored',p.leads.length-scored,p.leads.length))+'</div>';
 }

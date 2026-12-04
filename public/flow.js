@@ -22,7 +22,7 @@ function fitReview(l,p,timezone,jevAvailable){
 export function leadPage(ws,p,l,tab,ui,{jevAvailable,firecrawlAvailable,perplexityAvailable,limaAvailable,reoonAvailable}={}){
  const items=[['Channels','channels'],['People '+l.contacts.length,'people'],['Notes','notes'],['History','history'],['Drafts','drafts'],['Enrichment','enrichment']];
  const name=link('← Leads',go('leads',p.id),'btn link');
- const actions=btn('Edit details','dialog','',{'data-kind':'lead-edit'})+btn(l.notFit?'Restore fit':'Not a fit for this project','fit','',{'data-value':l.notFit?'false':'true'})+btn('Erase personal data…','dialog','danger',{'data-kind':'erase'});
+  const actions=btn('Edit details','dialog','',{'data-kind':'lead-edit'})+btn(l.notFit?'Restore fit':'Not a fit for this project','fit','',{'data-value':l.notFit?'false':'true'})+btn(l.hold?'Release to list':'Put on waiting list','hold','',{'data-value':l.hold?'false':'true'})+btn('Erase personal data…','dialog','danger',{'data-kind':'erase'});
  const edit='<div class="filters"><label class="flex">Lifecycle '+select('Lifecycle',lifecycles,l.lifecycle,{'data-change':'lifecycle'})+'</label>'+
  '<label class="flex">LTV <input type="number" min="0" name="ltv" value="'+e(l.ltv)+'" data-change="ltv" aria-label="Lifetime value"></label>'+
  '<span class="pill">'+e(leadState(l,p))+'</span></div>';
