@@ -78,7 +78,7 @@ export const verifyBadge=(s)=>{
   const word=s?s.replace(/_/g,'-'):'unverified';
   const svg=(cls,inner)=>'<span class="vstat-wrap" title="'+e(word)+'"><svg class="vstat '+cls+'" viewBox="0 0 12 12" role="img" aria-label="'+e(word)+'">'+inner+'</svg></span>';
   if(s==='safe') return svg('vstat-ok','<path d="M2.5 6.4 4.9 8.8 9.6 3.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>');
-  if(s==='catch_all') return svg('vstat-ca','<circle cx="6" cy="6" r="5.4" fill="#ffffff" stroke="#c9ccd1" stroke-width="0.7"/><path d="M1.5 6 H10.5" stroke="#e5484d" stroke-width="2.6" stroke-linecap="round"/>');
+  if(s==='catch_all') return svg('vstat-ca','<circle cx="6" cy="6" r="5.5" fill="#ffffff" stroke="#b9bdc4" stroke-width="0.6"/><path d="M1 5.4 Q6 8.2 11 5.4" fill="none" stroke="#e5484d" stroke-width="1.3" stroke-linecap="round"/><path d="M1 6.6 Q6 9.4 11 6.6" fill="none" stroke="#e5484d" stroke-width="0.5" stroke-linecap="round" opacity="0.55"/>');
   if(['invalid','disabled','spamtrap','disposable','inbox_full','role_account'].includes(s)) return svg('vstat-bad','<circle cx="6" cy="6" r="4.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.1 8.9 8.9 3.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>');
   return svg('vstat-none','<circle cx="6" cy="6" r="3.2" fill="none" stroke="currentColor" stroke-width="1.3"/>');
 };
