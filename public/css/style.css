@@ -107,6 +107,7 @@ td .subline{display:block;color:var(--muted);font-size:12px;margin-top:2px;line-
 .domain-tick{color:var(--green);font-weight:700;margin-left:5px;font-size:12px}
 .vstat-wrap{display:inline-flex;align-items:center;margin-right:5px}
 .vstat{width:12px;height:12px;display:inline-block;flex:none}
+.vstat-ca{width:5px;height:5px}
 .vstat-ok{color:var(--green)}.vstat-ca{color:var(--warning)}.vstat-bad{color:var(--danger)}.vstat-none{color:var(--soft)}
 .li-icon{width:16px;height:16px;vertical-align:-3px;display:inline-block;flex:none}
 .td-actions{white-space:nowrap}
