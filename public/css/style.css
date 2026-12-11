@@ -87,7 +87,7 @@ p{line-height:1.5}
 .panel.plain,.card.plain{box-shadow:none}
 .card-outer{display:flex;flex-direction:column}
 .card-label{font-size:12px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--muted);margin:0 0 6px 2px}
-.card-foot{display:flex;justify-content:flex-end;margin-top:12px}
+.card-foot{display:flex;justify-content:flex-end;margin-top:17px}
 .brief-desc{font-size:12px;line-height:1.45}
 .brief-body{margin-top:0}
 .cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin:24px 0}
