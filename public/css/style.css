@@ -88,7 +88,7 @@ p{line-height:1.5}
 .card-outer{display:flex;flex-direction:column}
 .card-label{font-size:12px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--muted);margin:0 0 6px 2px}
 .card-foot{display:flex;justify-content:flex-end;margin-top:12px}
-.brief-desc{font-size:10px;line-height:1.45}
+.brief-desc{font-size:12px;line-height:1.45}
 .cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px;margin:24px 0}
 .stat{min-height:138.3px;padding:16px 20px}
 .stat .stat-num{font-family:"Space Grotesk",Inter,sans-serif;font-size:32px;line-height:38.4px;font-weight:700;letter-spacing:-.025em;margin:9px 0}
