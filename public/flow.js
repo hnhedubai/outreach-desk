@@ -26,9 +26,10 @@ export function leadPage(ws,p,l,tab,ui,{jevAvailable,firecrawlAvailable,perplexi
  const edit='<div class="filters"><label class="flex">Lifecycle '+select('Lifecycle',lifecycles,l.lifecycle,{'data-change':'lifecycle'})+'</label>'+
  '<label class="flex">LTV <input type="number" min="0" name="ltv" value="'+e(l.ltv)+'" data-change="ltv" aria-label="Lifetime value"></label>'+
  '<span class="pill">'+e(leadState(l,p))+'</span></div>';
- const summary='<div class="grid2">'+card('Brief',(l.description?'<p>'+e(l.description)+'</p>':empty('No company brief yet.'))+
- '<p class="small muted">Platform · '+e(l.platform||'Unknown')+'</p>'+btn('Update brief','dialog','subtle',{'data-kind':'lead-edit'}))+
- card('Fit with this project',fitReview(l,p,ws.timezone,jevAvailable))+'</div>';
+  const briefBody=(l.description?'<p>'+e(l.description)+'</p>':empty('No company brief yet.'))+'<p class="small muted">Platform · '+e(l.platform||'Unknown')+'</p><div class="card-foot">'+btn('Update brief','dialog','subtle',{'data-kind':'lead-edit'})+'</div>';
+  const briefCard='<div class="card-outer"><div class="card-label">Brief</div><section class="card plain"><div class="row-gap">'+briefBody+'</div></section></div>';
+  const summary='<div class="grid2">'+briefCard+
+  card('Fit with this project',fitReview(l,p,ws.timezone,jevAvailable))+'</div>';
  let content='';
  if(tab==='channels'){
   const rows=leadChannels.map(ch=>{
