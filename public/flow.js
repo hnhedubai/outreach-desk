@@ -84,7 +84,7 @@ export function leadPage(ws,p,l,tab,ui,{jevAvailable,firecrawlAvailable,perplexi
    (x.provider?' <span class="muted small">· '+e(x.provider)+'</span>':'')+
    '<p>'+e(x.findings)+'</p><div>'+ext(x.source,'Source')+'</div></div>').join('')||empty('No enrichment results yet.'))+'</div>');
  }
- const meta=[ext('https://'+l.domain,l.domain),e([l.city,l.country].filter(Boolean).join(', ')),e(l.leadSource)].filter(Boolean).join(' · ');
+  const meta=[ext('https://'+l.domain,l.domain),e([l.city,l.country].filter(Boolean).join(', '))].filter(Boolean).join(' · ');
  return name+'<div class="detail-top row-gap">'+header(e(l.name),meta,actions)+edit+'</div>'+summary+
  tabs(items,tab,t=>go('lead',p.id,l.id,t))+content;
 }
