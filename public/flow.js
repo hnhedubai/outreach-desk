@@ -10,6 +10,7 @@ function fitReview(l,p,timezone,jevAvailable){
  const value=jevFitScore(l);
  const score='<div class="detail-meta">'+jevChip(l)+
  (!l.erasedAt&&value==null?btn('Score with Jev','jev-score','subtle',{disabled:!jevAvailable}):'')+
+ (!l.erasedAt&&value!=null?btn('Refresh Jev','jev-score','subtle',{'data-force':'1',disabled:!jevAvailable,title:'Re-run the Jev vote and update this record'}):'')+
  link('Edit targeting →',go('targeting',p.id),'')+'</div>'+
  (value!=null?'<p class="small muted">'+e(l.jevFit.model)+' · '+e(date(l.jevFit.scoredAt,timezone))+'</p>':'')+
  (!l.erasedAt&&value==null&&!jevAvailable?'<p class="small muted">Set TYPESAFE_API_KEY in the local server environment to enable scoring.</p>':'');

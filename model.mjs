@@ -206,6 +206,25 @@ const audit=(ws,p,type,detail={})=>{
 export function recordJevFit(workspace,project,lead,fit){
   lead.jevFit=fit;
   audit(workspace,project,'Jev fit scored',{leadId:lead.id,score:fit.score,model:fit.model});
+  recomputeRollup(project);
+}
+// Pre-computed project roll-ups so dashboards read a field instead of scanning every lead.
+// Pure and deterministic; recomputed on every write (one in-memory pass) and stored on the project doc.
+export function recomputeRollup(project){
+  const tiers={A:0,B:0,C:0,F:0};
+  let scored=0,unscored=0,stale=0,sum=0,lastScoredAt=null;
+  const contacts={total:0,withEmail:0,noEmail:0,safe:0,catch_all:0,invalid:0,unknown:0,role_account:0,leadsCovered:0,leadsOneContact:0,leadsNoContact:0};
+  for(const l of project.leads||[]){
+    const j=l.jevFit;
+    if(j&&j.stale)stale++;
+    else if(j&&Number.isFinite(j.score)){scored++;sum+=j.score;const t=j.tier==='Strong'?'A':j.tier==='Partial'?'B':j.tier==='Funded'?'F':j.tier==='Watch'?'C':'';if(t)tiers[t]++;if(j.scoredAt&&(!lastScoredAt||j.scoredAt>lastScoredAt))lastScoredAt=j.scoredAt;}
+    else unscored++;
+    const cs=l.contacts||[];contacts.total+=cs.length;
+    if(!cs.length)contacts.leadsNoContact++;else{contacts.leadsCovered++;if(cs.length===1)contacts.leadsOneContact++;}
+    for(const c of cs){if(c.email){contacts.withEmail++;const v=String(c.emailVerified||'none');contacts[v]=(contacts[v]||0)+1;}else contacts.noEmail++;}
+  }
+  project.rollup={leads:(project.leads||[]).length,jev:{scored,unscored,stale,avgScore:scored?Math.round(sum/scored*100)/100:null,tiers},contacts,lastScoredAt};
+  return project.rollup;
 }
 const touched=a=>a.marks.some(x=>MARKS.includes(x));
 function agentFor(ws,p,channel,rows){

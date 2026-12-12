@@ -4,7 +4,7 @@ import {readFile,mkdir} from 'node:fs/promises';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {enforceTlsVerification,openStore} from './db.mjs';
-import {createState,perform,cleanDomain,runDaily,reconcileAssignments,recordJevFit,ensureThreads} from './model.mjs';
+import {createState,perform,cleanDomain,runDaily,reconcileAssignments,recordJevFit,ensureThreads,recomputeRollup} from './model.mjs';
 import {currentJevFit,jevAvailable,jevInput,scoreWithJev} from './jev.mjs';
 import {firecrawlAvailable,firecrawlSearch} from './firecrawl.mjs';
 import {perplexityAvailable,perplexitySearch,limaAvailable,findLimaEmail,reoonAvailable,verifyReoonEmail,reoonBalance} from './research-providers.mjs';
@@ -144,6 +144,7 @@ function stateResponse(state,result){
     return {state,result,webSearch:keyAvailable(),jevAvailable:jevAvailable(),firecrawlAvailable:firecrawlAvailable(),
      perplexityAvailable:perplexityAvailable(),limaAvailable:limaAvailable(),reoonAvailable:reoonAvailable(),mailSend:sendConfigured(),mailTracking:process.env.MAIL_TRACKING==='1',contactProviders:CONTACT_PROVIDERS};
 }
+function refreshRollups(state){for(const workspace of state.workspaces)for(const project of workspace.projects)recomputeRollup(project);}
 function scoringTarget(state,input){
  const workspace=state.workspaces.find(workspace=>workspace.id===input?.workspace);
  const project=workspace?.projects.find(project=>project.id===input.project);
@@ -153,7 +154,7 @@ function scoringTarget(state,input){
 }
 async function scoreLead(input,revision){
  if(!input||Array.isArray(input)||typeof input.workspace!=='string'||typeof input.project!=='string'||typeof input.lead!=='string'||
-    Object.keys(input).some(key=>!['workspace','project','lead'].includes(key))){
+    Object.keys(input).some(key=>!['workspace','project','lead','force'].includes(key))){
   throw requestError(400,'Jev accepts exactly one lead per request: workspace, project and lead.');
  }
  const state=await read();
@@ -162,7 +163,7 @@ async function scoreLead(input,revision){
  if(!project.targeting.ideal?.trim())throw requestError(400,'Set the ideal customer in project targeting before scoring.');
  if(!lead.description?.trim()&&!lead.fitReview?.assets?.length)throw requestError(400,'Add a company brief or fit evidence before scoring.');
  const request=jevInput(project,lead);
- if(currentJevFit(project,lead))return stateResponse(state,{score:lead.jevFit.score,cached:true});
+ if(!input.force&&currentJevFit(project,lead))return stateResponse(state,{score:lead.jevFit.score,cached:true});
  if(scoring.size)throw requestError(409,'Another Jev record is being scored. Commit it before scoring the next record.');
  const key=JSON.stringify([workspace.id,project.id,lead.id]);
  if(scoring.has(key))throw requestError(409,'This lead is already being scored.');
@@ -180,6 +181,48 @@ async function scoreLead(input,revision){
    }
   return stateResponse(latest,{score:fit.score});
  }finally{scoring.delete(key);}
+}
+// Server-side batch scorer: one read, up to `limit` TypeSafe calls (small concurrency + 429 backoff),
+// one write. No cron, no background worker — the caller (button) invokes it a few times for a backlog.
+let batchBusy=false;
+async function scoreBatch(input,revision){
+ if(!input||Array.isArray(input)||typeof input.workspace!=='string'||typeof input.project!=='string'||
+    Object.keys(input).some(key=>!['workspace','project','limit','force'].includes(key))){
+  throw requestError(400,'Jev batch needs workspace, project and an optional limit/force.');
+ }
+ if(!jevAvailable())throw requestError(503,'Set TYPESAFE_API_KEY to score with Jev.');
+ if(batchBusy)throw requestError(409,'A Jev batch is already running.');
+ const limit=Math.max(1,Math.min(25,Number(input.limit)||25));
+ const state=await read();
+ if(revision!==state.revision)throw requestError(409,'The workspace changed. Refresh and try again.');
+ const workspace=state.workspaces.find(w=>w.id===input.workspace);
+ const project=workspace?.projects.find(p=>p.id===input.project);
+ if(!project)throw requestError(404,'Project unavailable.');
+ if(!project.targeting.ideal?.trim())throw requestError(400,'Set the ideal customer in project targeting before scoring.');
+ const eligible=project.leads.filter(l=>!l.erasedAt&&(l.description?.trim()||l.fitReview?.assets?.length)&&(input.force||!currentJevFit(project,l)));
+ const targets=eligible.slice(0,limit);
+ batchBusy=true;
+ let scored=0,failed=0;
+ try{
+  const queue=targets.slice();
+  const worker=async()=>{
+   while(queue.length){
+    const lead=queue.shift();
+    try{
+     const fit=await scoreWithJev(jevInput(project,lead));
+     if(jevInput(project,lead).basis!==fit.basis){failed++;continue;}
+     recordJevFit(workspace,project,lead,fit);scored++;
+    }catch(err){ if(err&&err.status===429){queue.push(lead);await new Promise(r=>setTimeout(r,1500));} else failed++; }
+   }
+  };
+  await Promise.all([worker(),worker(),worker(),worker()]);
+  for(const l of project.leads)if(l.jevFit)l.jevFit.stale=!currentJevFit(project,l);
+  recomputeRollup(project);
+  const previous=state.revision++;
+  if(!(await store.save(state.revision,encodeState(state),previous)))throw requestError(409,'The workspace changed during scoring. Refresh and try again.');
+ }finally{batchBusy=false;}
+ const remaining=project.leads.filter(l=>!l.erasedAt&&(l.description?.trim()||l.fitReview?.assets?.length)&&!currentJevFit(project,l)).length;
+ return stateResponse(state,{scored,failed,remaining});
 }
 function requirePost(req){
  if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json'))throw Object.assign(new Error('Use a JSON POST.'),{status:405});
@@ -673,6 +716,7 @@ function exportAudit(ws,project,from,to,format){
     requirePost(req);
     const input=await body(req,10_000_000);
     if(input.type==='jev-score'){send(res,200,await scoreLead(input.input,input.revision));return;}
+    if(input.type==='jev-batch'){send(res,200,await scoreBatch(input.input,input.revision));return;}
     const state=await load();
     if(input.type==='import'&&input.input?.batchId){
       const {workspace,project,batchId}=input.input;
@@ -689,6 +733,7 @@ function exportAudit(ws,project,from,to,format){
     const result=perform(state,input.type,input.input);
     reconcileAssignments(state);
     await verifyPendingDomains(state);
+    refreshRollups(state);
     const previous=state.revision;state.revision++;
     if(!(await store.save(state.revision,encodeState(state),previous))){send(res,409,{error:'The workspace changed. Refresh and try again.'});return;}
     // ICP agent: a registration action with the agent enabled starts a background run.

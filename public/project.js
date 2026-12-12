@@ -61,7 +61,7 @@ function leads(ws,p,ui){
    e(l.category||'—')+([l.city,l.country].some(Boolean)?' <span class="muted">· '+e([l.city,l.country].filter(Boolean).join(', '))+'</span>':''),
    jevChip(l),e(l.lifecycle),displayChannels.map(c=>channelTag(c,handles(l,c).length>0)).join(' ')
  ],{'data-open':rowLink(l,p)}));
- return header('Leads <span class="soft">'+p.leads.length+'</span>','Everyone in this project’s list, with reachability per channel.',btn('+ Add lead','dialog','primary',{'data-kind':'lead-add'}),
+  return header('Leads <span class="soft">'+p.leads.length+'</span>','Everyone in this project’s list, with reachability per channel.',btn('+ Add lead','dialog','primary',{'data-kind':'lead-add'})+btn('Score unscored','jev-batch','subtle',{title:'Run the Jev vote on every unscored lead (batches of 25)'}),
   '<b>'+p.leads.length+' / '+p.maxLeads.toLocaleString()+' leads</b> <span class="muted">· '+(p.maxLeads-p.leads.length)+' left'+(p.leads.filter(l=>l.hold).length?' · '+p.leads.filter(l=>l.hold).length+' on waiting list':'')+'</span> '+btn('Change','dialog','link',{'data-kind':'project-limit'}))+
   '<div class="filters"><input type="search" aria-label="Search leads" placeholder="Search lead, domain, city…" value="'+e(ui.leadQuery)+'" data-input="leadQuery">'+
   select('Jev fit',[['Any fit score',''],['Scored','scored'],['Unscored','unscored']],filters.fit,{'data-filter':'leadFit'})+
@@ -75,7 +75,7 @@ function overview(ws,p){
  const today=todayRows(ws,p), attempts=p.assignments.filter(a=>a.marks.includes('Attempted')),replies=attempts.filter(a=>a.marks.includes('Replied')).length;
  const reach=enabledChannels(p).reduce((n,c)=>n+p.leads.reduce((m,l)=>m+handles(l,c).length,0),0);
  const relevant=p.leads.reduce((n,l)=>n+l.contacts.length,0), covered=p.leads.filter(l=>l.contacts.length).length;
- const scored=p.leads.filter(l=>jevFitScore(l)!=null).length;
+  const ru=p.rollup&&p.rollup.jev;const scored=ru?ru.scored:p.leads.filter(l=>jevFitScore(l)!=null).length;
  const meter=(label,done,total)=>'<div class="meter-row"><strong>'+e(label)+'</strong>'+bar(pct(done,total))+'<span class="nowrap">'+e(done)+' / '+e(total)+'</span></div>';
  const history=p.history.slice(0,9).map(a=>'<div class="activity"><small class="muted">'+e(date(a.at,ws.timezone))+'</small><strong>'+e(p.leads.find(l=>l.id===a.leadId)?.name||a.label||p.name)+'</strong><span class="pill">'+e(a.type)+'</span></div>').join('');
  return '<div class="eyebrow">Overview · '+e(todayLabel(ws.timezone))+'</div>'+header(e(p.name))+
@@ -84,7 +84,7 @@ function overview(ws,p){
  stat('Relevant people found',relevant,covered+' companies have someone to reach')+'</div>'+
   '<div class="grid2">'+'<section class="card plain metric-panel"><div class="flex between"><h3>Today by channel</h3>'+link('Open worklists →',go('today',p.id),'btn link')+'</div><div class="row-gap">'+enabledChannels(p).map(ch=>{const rows=today.filter(a=>a.channel===ch),all=p.assignments.filter(a=>a.channel===ch),sent=all.filter(a=>a.marks.includes('Attempted')).length,rep=all.filter(a=>a.marks.includes('Replied')).length,touched=new Set(all.filter(a=>a.marks.includes('Attempted')).map(a=>a.leadId)),pend=p.leads.filter(l=>handles(l,ch).length&&!touched.has(l.id)).length;return meter(ch,rows.filter(worked).length,rows.length)+'<div class="small muted channel-rollup">All-time <b>'+sent+'</b> sent · <b>'+rep+'</b> replied · <b>'+pend+'</b> leads queued</div>';}).join('')+'</div><div class="overview-legend small"><span>Replied</span><span>Attempted</span><span>Pending</span></div></section>'+
  card('Lifecycle',lifecycles.map(k=>{const n=p.leads.filter(l=>l.lifecycle===k).length;return '<div class="meter-row"><strong>'+k+'</strong>'+bar(pct(n,p.leads.length),'slim')+'<span>'+n+'</span></div>';}).join(''),'metric-panel')+
- card('Recent activity',history||empty('No activity yet.'))+card('Jev fit coverage',meter('Scored',scored,p.leads.length)+meter('Unscored',p.leads.length-scored,p.leads.length))+'</div>';
+  card('Recent activity',history||empty('No activity yet.'))+card('Jev fit coverage',meter('Scored',scored,p.leads.length)+meter('Unscored',p.leads.length-scored,p.leads.length)+(ru&&ru.stale?meter('Needs rescoring',ru.stale,p.leads.length):''))+'</div>';
 }
 function targeting(ws,p,ui){
  const t=ui.targetDraft||p.targeting;

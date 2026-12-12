@@ -810,8 +810,23 @@ function applyFormat(cmd,value,editor){
   if(busy)return;
   const label=button.textContent;
   button.disabled=true;button.textContent='Scoring…';
-  try{await action(type,{}, {message:'Jev fit score ready.'});}
+  try{await action(type,button.dataset.force==='1'?{force:true}:{},{message:'Jev fit score ready.'});}
   finally{button.disabled=false;button.textContent=label;}
+  return;
+ }
+ if(type==='jev-batch'){
+  if(busy)return;
+  const label=button.textContent;button.disabled=true;
+  let total=0,guard=0,res;
+  try{
+   do{
+    button.textContent='Scoring…';
+    res=await action('jev-batch',{limit:25},{context:{workspace:r.ws.id,project:r.p?.id},message:false,after:null});
+    total+=(res&&res.scored)||0;guard++;
+   }while(res&&res.remaining>0&&res.scored>0&&guard<40);
+   notify(total?('Jev scored '+total+' lead(s).'):'No leads to score.');
+  }catch(error){notify(error.message||'Jev batch failed.',true);}
+  finally{button.disabled=false;button.textContent=label;try{await refresh();}catch{}render();}
   return;
  }
  if(type==='target-add'||type==='target-remove'){
