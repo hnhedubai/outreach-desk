@@ -8,7 +8,7 @@
 import {loadMailSettings,assertSafeImapHost} from './mail-settings.mjs';
 import {imapConfigured,watchMail} from './imap.mjs';
 
-export function createMailServer({dataDir, store, read, encodeState, requestError, perform}){
+export function createMailServer({store, read, encodeState, requestError, perform}){
   // ---- live browser stream (SSE) ----
   // The browser keeps one EventSource open on the Thread view; when the watcher (or a manual
   // fetch) ingests mail we push an event so the open tab updates without reload. send() always
@@ -27,7 +27,7 @@ export function createMailServer({dataDir, store, read, encodeState, requestErro
   // loop coexists with the 5-minute maintain() interval, which bumps the revision under the
   // same CAS.
   async function ingestMail(messages,{workspace}={}){
-    const settings=await loadMailSettings(dataDir);
+    const settings=await loadMailSettings(store);
     if(!settings||!imapConfigured(settings))return {added:0,skipped:'no-settings'};
     const list=Array.isArray(messages)?messages.filter(Boolean):[];
     if(!list.length)return {added:0,skipped:'all-dupes'};
@@ -56,7 +56,7 @@ export function createMailServer({dataDir, store, read, encodeState, requestErro
     if(mailWatcher||mailWatcherStarting)return;
     mailWatcherStarting=true;
     try{
-      const settings=await loadMailSettings(dataDir);
+      const settings=await loadMailSettings(store);
       if(!settings||!imapConfigured(settings)){console.log('Mail watcher: not configured, skipping.');return;}
       try{await assertSafeImapHost(settings.host);}
       catch(error){console.error('Mail watcher: refusing unsafe host -',error.message);return;}
@@ -72,7 +72,7 @@ export function createMailServer({dataDir, store, read, encodeState, requestErro
       });
       console.log('Mail watcher: IDLE connected for',settings.user);
     }catch(error){
-      // A transient boot failure (e.g. mail.json momentarily unreadable) must not strand live
+      // A transient boot failure (e.g. DB momentarily unreachable) must not strand live
       // intake until the next save or restart — retry with capped exponential backoff. The
       // "not configured" and "unsafe host" paths return above WITHOUT throwing and are NOT
       // retried (they are config states, not transient errors).

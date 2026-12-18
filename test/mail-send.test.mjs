@@ -5,7 +5,7 @@
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApp} from '../server.mjs';
@@ -57,8 +57,8 @@ before(async()=>{
   delete process.env.OUTREACH_SECRET;
   dataDir=await mkdtemp(join(tmpdir(),'outreach-send-'));
   await setPassword(dataDir,PASSWORD);
-  await writeFile(join(dataDir,'mail.json'),JSON.stringify({host:'8.8.8.8',port:993,user:'me@example.com',mailbox:'INBOX',tls:true}));
   app=await createApp({dataDir,port:0});
+  await app.store.upsertMailSettings({host:'8.8.8.8',port:993,user:'me@example.com',mailbox:'INBOX',tls:true});
   await app.listen();
   port=app.server.address().port;
   const login=await request({method:'POST',path:'/api/auth/login',body:JSON.stringify({username:'admin',password:PASSWORD})});

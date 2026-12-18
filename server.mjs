@@ -337,7 +337,7 @@ function exportAudit(ws,project,from,to,format){
   // Real-time mail (IDLE watcher, live SSE stream, shared ingest/CAS write) lives in
   // mail-server.mjs, wired with this app's store/read/encodeState/perform so the request
   // handler below only routes to it rather than owning a stateful background resource.
-  const mail=createMailServer({dataDir, store, read, encodeState, requestError, perform});
+  const mail=createMailServer({store, read, encodeState, requestError, perform});
  const server=createServer(async(req,res)=>{
  try{
    const boundPort=server.address()?.port;
@@ -452,8 +452,8 @@ function exportAudit(ws,project,from,to,format){
     if(!rec)throw requestError(404,'Scheduled send not found.');
     if(rec.status!=='pending'){send(res,200,{ok:true,alreadySent:rec.status});return;}
     let payload;try{payload=JSON.parse(rec.payload);}catch{await store.updateScheduledSend(id,{status:'failed'});throw requestError(500,'Corrupt payload.');}
-    // Load mailbox credentials from encrypted mail.json (never stored in the payload).
-    const settings=await loadMailSettings(dataDir);
+    // Load mailbox credentials from the database (never stored in the payload).
+    const settings=await loadMailSettings(store);
     if(!settings||!settings.user)throw requestError(400,'Mailbox not configured; cannot send scheduled email.');
     // Record the message in the workspace state (Sent folder), then transmit via relay.
     // CAS retry: reload and re-perform if the revision changed between read and save.
@@ -546,7 +546,7 @@ function exportAudit(ws,project,from,to,format){
   if(u.pathname==='/api/state'&&req.method==='GET'){send(res,200,stateResponse(await load()));return;}
   // Mailbox (IMAP) settings for Thread. The password is stored encrypted in the data dir
   // and never returned to the browser — only a masked view comes back here.
-  if(u.pathname==='/api/mail'&&req.method==='GET'){send(res,200,await mailSettingsPublic(dataDir));return;}
+  if(u.pathname==='/api/mail'&&req.method==='GET'){send(res,200,await mailSettingsPublic(store));return;}
   // Engagement summary for one sent message. Session-gated (below the /api auth gate), so
   // tracking events are never exposed unauthenticated.
   // Session-gated: list pending scheduled sends for the current workspace.
@@ -575,15 +575,15 @@ function exportAudit(ws,project,from,to,format){
     const state=await read();
     const workspace=String(input.workspace||state.workspaces[0]?.id||'');
     if(!state.workspaces.some(w=>w.id===workspace))throw requestError(400,'Unknown workspace for the mailbox.');
-     await saveMailSettings(dataDir,{...input,workspace});
+     await saveMailSettings(store,{...input,workspace});
       await mail.stopWatcher();await mail.startWatcher(); // apply the new mailbox without a process restart
-     send(res,200,{ok:true,settings:await mailSettingsPublic(dataDir)});return;
+     send(res,200,{ok:true,settings:await mailSettingsPublic(store)});return;
   }
   if(u.pathname==='/api/mail/test'){
     requirePost(req);await body(req,10_000);
-    const settings=await loadMailSettings(dataDir);
+    const settings=await loadMailSettings(store);
     if(!settings||!imapConfigured(settings))throw requestError(400,'Save a mailbox address and password first.');
-    await assertSafeImapHost(settings.host); // re-validate before dialing (mail.json could be hand-edited)
+    await assertSafeImapHost(settings.host); // re-validate before dialing
     try{
       const out=await fetchRecentMail({...settings,limit:5});
       send(res,200,{ok:true,fetched:out.length,latest:out[0]?{subject:out[0].subject,date:out[0].date}:null});
@@ -598,9 +598,9 @@ function exportAudit(ws,project,from,to,format){
   if(u.pathname==='/api/mail/fetch'){
     requirePost(req);
     const input=await body(req,10_000);
-    const settings=await loadMailSettings(dataDir);
+    const settings=await loadMailSettings(store);
     if(!settings||!imapConfigured(settings))throw requestError(400,'Save a mailbox address and password first.');
-    await assertSafeImapHost(settings.host); // re-validate before dialing (mail.json could be hand-edited)
+    await assertSafeImapHost(settings.host); // re-validate before dialing
     // Check the client's revision BEFORE the (slow) IMAP fetch so a stale request is
     // rejected without spending a network round-trip. ingestMail re-loads and CAS-saves,
     // so a concurrent write (including the IDLE watcher) is still handled safely.
@@ -622,7 +622,7 @@ function exportAudit(ws,project,from,to,format){
     requirePost(req);
     const input=await body(req,200_000);
     if(!sendConfigured())throw requestError(503,'Set MAIL_RELAY_URL and MAIL_RELAY_SECRET to enable sending.');
-    const settings=await loadMailSettings(dataDir);
+    const settings=await loadMailSettings(store);
     if(!settings||!settings.user)throw requestError(400,'Save a mailbox address first — it is used as the sender.');
     const state=await read();
     const ws=state.workspaces.find(w=>w.id===(input.workspace||state.active));
@@ -670,7 +670,7 @@ function exportAudit(ws,project,from,to,format){
     const ws=state.workspaces.find(w=>w.id===(input.workspace||state.active));
     if(!ws)throw requestError(404,'Workspace unavailable.');
     const id=newScheduleId();
-    // Do NOT store smtp credentials in the payload — they are loaded from encrypted mail.json at send time.
+    // Do NOT store smtp credentials in the payload — they are loaded from the encrypted DB row at send time.
     const payload=JSON.stringify({workspace:ws.id,subject:draft.subject||'',to:draft.to||[],cc:draft.cc||[],html:draft.bodyHtml||'',text:draft.bodyText||''});
     await store.recordScheduledSend({id,workspace:ws.id,messageId:null,threadId:null,payload,sendAt:new Date(sendAt).toISOString()});
     let qstashId=null;
@@ -875,6 +875,7 @@ const dailyInterval=setInterval(()=>{maintain().catch(error=>console.error('Dail
 dailyInterval.unref();
 return {
  server,
+ store,
  port,
  listen:()=>new Promise((resolveListen,rejectListen)=>{
   const onError=error=>{server.off('listening',onListening);rejectListen(error);};

@@ -2,22 +2,21 @@
 //
 // The workspace document is serialised in full to the browser on every /api/state,
 // so a mailbox password must NEVER live inside it. Instead the credentials sit in a
-// separate file in the data dir, with the password encrypted at rest using AES-256-GCM.
-// The key is derived from the OUTREACH_SECRET env var (scrypt), so the ciphertext is
-// useless without that secret and the password can never be read back out to the client.
+// dedicated `mail_settings` row in the database, with the password encrypted at rest
+// using AES-256-GCM. The key is derived from the OUTREACH_SECRET env var (scrypt), so
+// the ciphertext is useless without that secret and the password can never be read back
+// out to the client.
 //
-// On an ephemeral host (Render) the data dir is wiped on redeploy, so OUTREACH_SECRET
-// must be set in the environment for a saved password to survive a redeploy. It is read
-// here from the process env, never stored.
+// Because settings live in the database (Neon/Postgres or SQLite), they survive
+// redeploys on ephemeral hosts like Render without needing a persistent disk.
+// OUTREACH_SECRET must still be set in the environment for a saved password to be
+// decryptable after a restart. It is read from the process env, never stored.
 import {randomBytes,scrypt,createCipheriv,createDecipheriv} from 'node:crypto';
 import {promisify} from 'node:util';
 const scryptAsync=promisify(scrypt);
-import {readFile,writeFile,rename} from 'node:fs/promises';
-import {join} from 'node:path';
 import {isIP} from 'node:net';
 import {lookup} from 'node:dns/promises';
 
-const FILE='mail.json';
 export const HOST_DEFAULT='imap.dreamhost.com';
 export const PORT_DEFAULT=993;
 export const MAILBOX_DEFAULT='INBOX';
@@ -25,7 +24,7 @@ const tidy=value=>String(value??'').trim();
 
 // ---- SSRF guard ------------------------------------------------------------
 // The app dials whatever IMAP host the settings name, so an attacker who can
-// write the settings (or a hand-edited mail.json) could otherwise point the
+// write the settings (or a hand-edited DB row) could otherwise point the
 // server at internal services. We only allow a public, resolvable host: reject
 // IP literals in private/loopback/link-local/CGNAT/metadata/multicast/reserved
 // ranges, reject internal hostnames, and reject hostnames that resolve to any
@@ -163,28 +162,28 @@ const tlsOn=value=>!(value===false||value==='false'||value===0||value==='0');
 // bare username. Reject only obvious whitespace, let the server validate on connect.
 const userOf=value=>{const u=tidy(value).replace(/\s+/g,'');return u.slice(0,254);};
 
-async function readRaw(dataDir){
-  try{return JSON.parse(await readFile(join(dataDir,FILE),'utf8'));}
-  catch(error){if(error.code==='ENOENT')return null;throw error;}
+async function readRaw(store){
+  try{return await store.getMailSettings();}
+  catch{return null;}
 }
 
 // Full decrypted settings for server-side use only — includes the plaintext password.
 // Returns null when nothing has been saved yet.
-export async function loadMailSettings(dataDir){
-  const saved=await readRaw(dataDir);
+export async function loadMailSettings(store){
+  const saved=await readRaw(store);
   if(!saved||!saved.user)return null;
   let password='';
   if(saved.sealed&&mailSecretAvailable()){
-    try{password=open(saved.sealed,await deriveKey(Buffer.from(saved.salt,'base64')));}
-    catch{password='';} // wrong/rotated secret or tampered file — treat as not configured
+    try{const sealedObj=typeof saved.sealed==='string'?JSON.parse(saved.sealed):saved.sealed;password=open(sealedObj,await deriveKey(Buffer.from(saved.salt,'base64')));}
+    catch{password='';} // wrong/rotated secret or tampered record — treat as not configured
   }
   return {host:saved.host||HOST_DEFAULT,port:portOf(saved.port),user:saved.user,
     mailbox:saved.mailbox||MAILBOX_DEFAULT,tls:tlsOn(saved.tls),workspace:saved.workspace||'',password};
 }
 
 // Masked settings safe to send to the browser: never the password, never the ciphertext.
-export async function mailSettingsPublic(dataDir){
-  const saved=await readRaw(dataDir);
+export async function mailSettingsPublic(store){
+  const saved=await readRaw(store);
   const configured=Boolean(saved&&saved.user&&saved.sealed);
   return {configured,secretAvailable:mailSecretAvailable(),
     host:(saved&&saved.host)||HOST_DEFAULT,port:portOf(saved&&saved.port),
@@ -195,7 +194,7 @@ export async function mailSettingsPublic(dataDir){
 // Persist settings. A blank `password` keeps the previously stored one (so editing the
 // host or mailbox does not require retyping the secret). Saving any password requires the
 // encryption secret; without it we refuse rather than store anything in the clear.
-export async function saveMailSettings(dataDir,input={}){
+export async function saveMailSettings(store,input={}){
   const user=userOf(input.user);
   if(!user)throw Object.assign(new Error('Enter the mailbox address (username).'),{status:400});
   const host=await assertSafeImapHost(input.host||HOST_DEFAULT);
@@ -203,27 +202,22 @@ export async function saveMailSettings(dataDir,input={}){
   const workspace=tidy(input.workspace,120);
   const password=typeof input.password==='string'?input.password:'';
 
-  const existing=await readRaw(dataDir);
+  const existing=await readRaw(store);
   let sealed=existing&&existing.sealed?existing.sealed:null;
   let salt=existing&&existing.salt?existing.salt:null;
 
   if(password){
     if(!mailSecretAvailable())throw Object.assign(new Error('Set OUTREACH_SECRET in the server environment before saving a mailbox password.'),{status:503});
     salt=randomBytes(16).toString('base64');
-    sealed=await seal(password,await deriveKey(Buffer.from(salt,'base64')));
+    sealed=JSON.stringify(await seal(password,await deriveKey(Buffer.from(salt,'base64'))));
   }
   if(!sealed)throw Object.assign(new Error('Enter the mailbox password.'),{status:400});
 
-  const record={host,port:portOf(input.port),user,mailbox,tls:tlsOn(input.tls),workspace,salt,sealed,savedAt:new Date().toISOString()};
-  // Use a unique temp name so two overlapping saves cannot write the same scratch file
-  // before the atomic rename; the rename itself is the only point that swaps mail.json.
-  const temp=join(dataDir,FILE+'.'+randomBytes(6).toString('hex')+'.tmp');
-  await writeFile(temp,JSON.stringify(record,null,2),{encoding:'utf8'});
-  await rename(temp,join(dataDir,FILE));
+  await store.upsertMailSettings({host,port:portOf(input.port),user,mailbox,tls:tlsOn(input.tls),workspace,salt,sealed});
   return {configured:true};
 }
 
-export async function clearMailSettings(dataDir){
-  await writeFile(join(dataDir,FILE),JSON.stringify({clearedAt:new Date().toISOString()}),{encoding:'utf8'});
+export async function clearMailSettings(store){
+  await store.deleteMailSettings();
   return {configured:false};
 }

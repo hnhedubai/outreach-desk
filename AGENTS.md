@@ -153,3 +153,67 @@ through the tool registry/cost governor → graded evidence → a `Jev + Liquid 
 - **Known limits:** global dedup judges each company once ever; two concurrent runs can briefly
   overshoot the daily cap (no atomic reserve yet); a live QStash smoke test is still pending.
   If multi-user auth is ever added, gate the four ICP routes server-side by role/ownership.
+
+## 10. Deployment & operations (Render + Neon)
+
+### Hosting
+- **Platform:** Render.com, service name `vitalise` (id `srv-dbqpprm7bikc73aqa4mg`).
+- **Domain:** app.vitalise.io.
+- **Deploy branch:** `main`. Pushing to `main` triggers automatic deploy.
+- **Build command:** none needed (no build step). Start command: `node server.mjs`.
+- **Runtime:** Node 24+.
+- **Port:** Render supplies `PORT`; the app reads it (`process.env.PORT ?? 8282`).
+- **Mode:** `OUTREACH_MODE=server` with `OUTREACH_ALLOWED_HOSTS=app.vitalise.io` must be set
+  in Render env, otherwise the loopback guard rejects all requests.
+
+### Required environment variables (Render → Environment)
+
+| Variable | Purpose | Notes |
+|----------|---------|-------|
+| `DATABASE_URL` | Neon Postgres connection string | The app stores workspace state, mail settings, ICP data, email tracking here. Without it the app falls back to local SQLite (ephemeral on Render). |
+| `OUTREACH_SECRET` | AES-256-GCM key for encrypting the mailbox password | Must be identical across deploys. If changed or missing, any previously saved SMTP password becomes unreadable and must be re-entered. |
+| `OUTREACH_MODE` | Set to `server` to bind 0.0.0.0 and enable public access | Without it the app binds 127.0.0.1 and rejects non-loopback Host headers. |
+| `OUTREACH_ALLOWED_HOSTS` | Comma-separated list of valid Host values | Required when `OUTREACH_MODE=server`. |
+| `OUTREACH_ADMIN_PASSWORD` | Seeds the admin login on first boot if no password exists | Optional. If unset, use `node reset-password.mjs` to set one manually. |
+| `OUTREACH_REQUIRE_NEON` | Set to `1` to make a missing `DATABASE_URL` fatal at startup | Prevents silent fallback to stale local SQLite. |
+| `MAIL_RELAY_URL` | Outbound SMTP relay endpoint (DreamHost PHP relay) | Required for the send feature. |
+| `MAIL_RELAY_SECRET` | Shared key for the relay | Required for the send feature. |
+| `PORT` | HTTP port | Supplied automatically by Render. |
+
+Provider API keys (optional per feature): `TYPESAFE_API_KEY`, `FIRECRAWL_API_KEY`, `EXA_API_KEY`, `PERPLEXITY_API_KEY`, `LIMADATA_API_KEY`, `FULLENRICH_API_KEY`, `REOON_API_KEY`, `LIQUID_API_KEY`, `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`, and various registry keys (see §9).
+
+### User login / authentication
+- **Username:** hardcoded `admin`.
+- **Password:** scrypt-hashed, stored in `auth.json` inside the data directory.
+- **Sessions:** in-memory `Map`, persisted to `sessions.json` in the data directory.
+  Sessions last ~1 year. A restart reloads from the file.
+- **Cookie:** `outreach_session=<token>; HttpOnly; SameSite=Strict; Path=/`.
+  Adds `Secure` when behind HTTPS (detected via `X-Forwarded-Proto`).
+- **Persistence caveat:** `auth.json` and `sessions.json` are file-based. On Render without a
+  persistent disk, they are wiped on redeploy. `OUTREACH_ADMIN_PASSWORD` re-seeds the password
+  automatically on boot. Sessions are lost (users must log in again).
+- **Reset:** `node reset-password.mjs` (local) or set `OUTREACH_ADMIN_PASSWORD` env var (Render).
+
+### SMTP / mailbox settings persistence
+- **Storage:** `mail_settings` table in the database (Neon or SQLite). One row (`id=1`).
+- **Encryption:** the mailbox password is AES-256-GCM encrypted at rest using a key derived
+  from `OUTREACH_SECRET` via scrypt. The ciphertext (`sealed` JSON string) and `salt` are stored
+  in the table; the plaintext password never leaves the server.
+- **Flow:** user enters SMTP details in Settings → `POST /api/mail/save` → `saveMailSettings(store, input)`
+  encrypts and upserts into `mail_settings`. On use → `loadMailSettings(store)` reads and decrypts.
+- **Persistence guarantee:** because it lives in Neon, settings survive redeploys, restarts and
+  disk wipes. No persistent Render disk is needed for this feature.
+- **If `OUTREACH_SECRET` is missing or changed:** `loadMailSettings` catches the decryption failure
+  and returns an empty password — the UI shows "not configured" and the user must re-enter it.
+- **If `DATABASE_URL` is missing:** the app falls back to local SQLite on the ephemeral filesystem;
+  settings are lost on next redeploy. Ensure `OUTREACH_REQUIRE_NEON=1` to fail loudly.
+
+### Database schema
+- All tables are created automatically at startup via `PG_SCHEMA` (Postgres) or `SQLITE_SCHEMA`
+  (SQLite) in `db.mjs`. No manual migration needed for new tables added to these constants.
+- ICP tables are appended as a separate schema string (`ICP_PG_SCHEMA` / `ICP_SQLITE_SCHEMA`)
+  joined with `;` — do not drop the separator (it breaks boot).
+- Current tables: `workspace_state`, `verification_audit`, `email_sends`, `email_events`,
+  `scheduled_sends`, `mail_settings`, `icp_runs`, `icp_tasks`, `icp_candidates`, `icp_evidence`,
+  `icp_votes`, `icp_findings`, `cost_ledger`, `source_scores`, `email_verifications`,
+  `contact_attempts`.

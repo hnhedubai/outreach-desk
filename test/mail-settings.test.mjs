@@ -2,15 +2,14 @@
 // Thread IMAP ingest reducer (model.mjs thread-ingest).
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,mkdtemp,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {saveMailSettings,loadMailSettings,mailSettingsPublic,mailSecretAvailable,assertSafeImapHost,ipIsPrivateOrReserved} from '../mail-settings.mjs';
+import {openStore} from '../db.mjs';
 import {createState,perform} from '../model.mjs';
 
 const SECRET='unit-test-secret-please-ignore';
 const WS='grynh2';
-async function tmp(){return mkdtemp(join(tmpdir(),'outreach-mail-'));}
+async function memStore(){return openStore({providedDb:new DatabaseSync(':memory:'),dataDir:'.'});}
 async function withEnv(values,run){
   const previous={};
   for(const key of Object.keys(values))previous[key]=process.env[key];
@@ -19,79 +18,75 @@ async function withEnv(values,run){
   finally{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
 }
 
-test('a saved password is encrypted at rest and never appears in the file or the public view',async()=>{
-  const dir=await tmp();
+test('a saved password is encrypted at rest and never appears in the record or the public view',async()=>{
+  const store=await memStore();
   await withEnv({OUTREACH_SECRET:SECRET},async()=>{
-    try{
-      await saveMailSettings(dir,{host:'8.8.8.8',port:993,user:'me@example.com',password:'sup3r-s3cret',mailbox:'INBOX'});
-      const raw=await readFile(join(dir,'mail.json'),'utf8');
-      assert.ok(!raw.includes('sup3r-s3cret'),'the plaintext password must not be written to disk');
-      assert.ok(/"sealed"/.test(raw),'the record must carry a sealed block');
-      const loaded=await loadMailSettings(dir);
-      assert.equal(loaded.password,'sup3r-s3cret','the password must decrypt back to the original');
-      assert.equal(loaded.user,'me@example.com');
-      const pub=await mailSettingsPublic(dir);
-      assert.equal(pub.configured,true);
-      assert.equal(pub.user,'me@example.com');
-      assert.ok(!('password' in pub),'the public view must never include a password field');
-      assert.ok(!('sealed' in pub)&&!('salt' in pub),'the public view must not leak ciphertext material');
-      assert.ok(JSON.stringify(pub).indexOf('sup3r-s3cret')<0,'the public view must not contain the secret');
-    }finally{await rm(dir,{recursive:true,force:true});}
+    await saveMailSettings(store,{host:'8.8.8.8',port:993,user:'me@example.com',password:'sup3r-s3cret',mailbox:'INBOX'});
+    const raw=await store.getMailSettings();
+    assert.ok(!JSON.stringify(raw).includes('sup3r-s3cret'),'the plaintext password must not be stored');
+    assert.ok(raw.sealed,'the record must carry a sealed block');
+    const loaded=await loadMailSettings(store);
+    assert.equal(loaded.password,'sup3r-s3cret','the password must decrypt back to the original');
+    assert.equal(loaded.user,'me@example.com');
+    const pub=await mailSettingsPublic(store);
+    assert.equal(pub.configured,true);
+    assert.equal(pub.user,'me@example.com');
+    assert.ok(!('password' in pub),'the public view must never include a password field');
+    assert.ok(!('sealed' in pub)&&!('salt' in pub),'the public view must not leak ciphertext material');
+    assert.ok(JSON.stringify(pub).indexOf('sup3r-s3cret')<0,'the public view must not contain the secret');
+    await store.close();
   });
 });
 
 test('the mailbox records the workspace it is bound to, for deterministic live intake',async()=>{
-  const dir=await tmp();
+  const store=await memStore();
   await withEnv({OUTREACH_SECRET:SECRET},async()=>{
-    try{
-      await saveMailSettings(dir,{host:'8.8.8.8',user:'me@example.com',password:'p',workspace:'grynh2'});
-      assert.equal((await loadMailSettings(dir)).workspace,'grynh2','loadMailSettings surfaces the bound workspace');
-      assert.equal((await mailSettingsPublic(dir)).workspace,'grynh2','the public view carries the bound workspace');
-      await saveMailSettings(dir,{host:'8.8.8.8',user:'me@example.com',password:'p'});
-      assert.equal((await loadMailSettings(dir)).workspace,'','omitting workspace clears the binding');
-    }finally{await rm(dir,{recursive:true,force:true});}
+    await saveMailSettings(store,{host:'8.8.8.8',user:'me@example.com',password:'p',workspace:'grynh2'});
+    assert.equal((await loadMailSettings(store)).workspace,'grynh2','loadMailSettings surfaces the bound workspace');
+    assert.equal((await mailSettingsPublic(store)).workspace,'grynh2','the public view carries the bound workspace');
+    await saveMailSettings(store,{host:'8.8.8.8',user:'me@example.com',password:'p'});
+    assert.equal((await loadMailSettings(store)).workspace,'','omitting workspace clears the binding');
+    await store.close();
   });
 });
 
 test('re-saving with a blank password keeps the stored one; a new password re-seals',async()=>{
-  const dir=await tmp();
+  const store=await memStore();
   await withEnv({OUTREACH_SECRET:SECRET},async()=>{
-    try{
-      await saveMailSettings(dir,{host:'8.8.8.8',user:'me@example.com',password:'first-pass'});
-      await saveMailSettings(dir,{host:'8.8.4.4',user:'me@example.com',password:''});
-      let loaded=await loadMailSettings(dir);
-      assert.equal(loaded.password,'first-pass','blank password keeps the existing one');
-      assert.equal(loaded.host,'8.8.4.4','non-secret fields still update');
-      await saveMailSettings(dir,{host:'8.8.4.4',user:'me@example.com',password:'second-pass'});
-      loaded=await loadMailSettings(dir);
-      assert.equal(loaded.password,'second-pass','a new password replaces the old');
-    }finally{await rm(dir,{recursive:true,force:true});}
+    await saveMailSettings(store,{host:'8.8.8.8',user:'me@example.com',password:'first-pass'});
+    await saveMailSettings(store,{host:'8.8.4.4',user:'me@example.com',password:''});
+    let loaded=await loadMailSettings(store);
+    assert.equal(loaded.password,'first-pass','blank password keeps the existing one');
+    assert.equal(loaded.host,'8.8.4.4','non-secret fields still update');
+    await saveMailSettings(store,{host:'8.8.4.4',user:'me@example.com',password:'second-pass'});
+    loaded=await loadMailSettings(store);
+    assert.equal(loaded.password,'second-pass','a new password replaces the old');
+    await store.close();
   });
 });
 
 test('without OUTREACH_SECRET a password cannot be saved and the UI is told why',async()=>{
-  const dir=await tmp();
+  const store=await memStore();
   await withEnv({OUTREACH_SECRET:undefined},async()=>{
-    try{
-      delete process.env.OUTREACH_SECRET;
-      assert.equal(mailSecretAvailable(),false);
-      await assert.rejects(()=>saveMailSettings(dir,{host:'8.8.8.8',user:'me@example.com',password:'x'}),/OUTREACH_SECRET/);
-      const pub=await mailSettingsPublic(dir);
-      assert.equal(pub.secretAvailable,false,'the public view must flag the missing secret');
-    }finally{await rm(dir,{recursive:true,force:true});}
+    delete process.env.OUTREACH_SECRET;
+    assert.equal(mailSecretAvailable(),false);
+    await assert.rejects(()=>saveMailSettings(store,{host:'8.8.8.8',user:'me@example.com',password:'x'}),/OUTREACH_SECRET/);
+    const pub=await mailSettingsPublic(store);
+    assert.equal(pub.secretAvailable,false,'the public view must flag the missing secret');
+    await store.close();
   });
 });
 
 test('a rotated secret makes a previously stored password unreadable rather than leaking it',async()=>{
-  const dir=await tmp();
+  const store=await memStore();
   try{
     process.env.OUTREACH_SECRET=SECRET;
-    await saveMailSettings(dir,{host:'8.8.8.8',user:'me@example.com',password:'sup3r-s3cret'});
+    await saveMailSettings(store,{host:'8.8.8.8',user:'me@example.com',password:'sup3r-s3cret'});
     process.env.OUTREACH_SECRET='a-completely-different-secret';
-    const loaded=await loadMailSettings(dir);
+    const loaded=await loadMailSettings(store);
     assert.equal(loaded.password,'','a wrong secret must not decrypt to the real password');
     assert.equal(loaded.user,'me@example.com','non-secret fields remain readable');
-  }finally{delete process.env.OUTREACH_SECRET;await rm(dir,{recursive:true,force:true});}
+  }finally{delete process.env.OUTREACH_SECRET;await store.close();}
 });
 
 const msg=(over={})=>({uid:1,messageId:'<a@b>',from:'Jane Doe <jane@lead.com>',to:'me@ws.com',subject:'Re: partnership',text:'Hello there',html:'',date:'2026-01-02T03:04:05.000Z',...over});
@@ -215,10 +210,9 @@ test('assertSafeImapHost rejects internal hosts and accepts a public IP literal'
 });
 
 test('saveMailSettings refuses to persist an internal IMAP host',async()=>{
-  const dir=await tmp();
+  const store=await memStore();
   await withEnv({OUTREACH_SECRET:SECRET},async()=>{
-    try{
-      await assert.rejects(()=>saveMailSettings(dir,{host:'169.254.169.254',user:'me@example.com',password:'p'}),/public address/);
-    }finally{await rm(dir,{recursive:true,force:true});}
+    await assert.rejects(()=>saveMailSettings(store,{host:'169.254.169.254',user:'me@example.com',password:'p'}),/public address/);
+    await store.close();
   });
 });
